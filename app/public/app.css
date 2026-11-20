@@ -335,3 +335,30 @@ table.items td .sub{font-size:12px;color:var(--muted)}
   .wx .wx-main b{font-size:16px}
   .wx .wx-main em{font-size:10.5px}
 }
+
+/* 工程编辑弹窗：基本信息 + 成员穿梭框 */
+.modal-mask{position:fixed;inset:0;z-index:80;background:rgba(15,23,42,.42);display:flex;align-items:center;justify-content:center;padding:20px}
+.modal-mask[hidden]{display:none}
+.modal-box{width:min(780px,100%);max-height:calc(100vh - 40px);display:flex;flex-direction:column;overflow:hidden;background:#fff;border-radius:14px;box-shadow:0 24px 64px rgba(15,23,42,.28)}
+.modal-head{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid #edf1f7}
+.modal-head b{font-size:15px;color:#1c2b45}
+.modal-x{border:0;background:none;font-size:22px;line-height:1;color:#8d99aa;cursor:pointer;padding:0 4px}
+.modal-x:hover{color:#33415c}
+.modal-box form{display:flex;flex-direction:column;min-height:0;flex:1}
+.modal-body{padding:16px 20px;overflow:auto}
+.modal-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;border-top:1px solid #edf1f7;background:#fafcff}
+.pm-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 14px;margin-bottom:16px}
+.pm-cols{display:grid;grid-template-columns:minmax(0,1fr) 46px minmax(0,1fr);gap:10px;align-items:stretch}
+.pm-col{display:flex;flex-direction:column;min-width:0}
+.pm-col-h{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:#5b6472;margin-bottom:6px}
+.pm-col-h i{font-style:normal;color:#8a97a8}
+.pm-col select{width:100%;height:260px;padding:4px;border:1px solid #dbe2ec;border-radius:9px;background:#fff;color:#22314a;font:inherit;font-size:13px;outline:none}
+.pm-col select:focus{border-color:#5f93d8;box-shadow:0 0 0 3px rgba(95,147,216,.14)}
+.pm-col option{padding:5px 6px;border-radius:6px}
+.pm-col option:checked{background:#dcebff;color:#123a6b}
+.pm-arrows{display:flex;flex-direction:column;justify-content:center;gap:10px}
+.pm-arrow{width:44px;height:36px;border:1px solid #c9d6e8;border-radius:9px;background:#f3f8ff;color:#2d5f9e;font-size:17px;cursor:pointer;line-height:1}
+.pm-arrow:hover{background:#e6f0ff;border-color:#a9c3e6}
+@media (max-width:720px){.pm-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pm-cols{grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr)}.pm-col select{height:200px}}
+/* 弹窗必须脱离内容流的 relative 规则，否则遮罩只覆盖自身高度 */
+.content > .modal-mask.modal-mask{position:fixed;inset:0;z-index:80}

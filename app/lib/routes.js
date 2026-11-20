@@ -2126,6 +2126,22 @@ function saveMajor(ctx) {
 function projectsPage(ctx) {
   const rows = all('SELECT * FROM projects ORDER BY sort, id');
   const edit = q1(ctx.query.edit) ? one('SELECT * FROM projects WHERE id=?', Number(q1(ctx.query.edit))) : null;
+  const users = all(
+    `SELECT u.id, u.name, r.name AS role_name, t.name AS team_name
+     FROM users u LEFT JOIN roles r ON r.id = u.role_id LEFT JOIN teams t ON t.id = u.team_id
+     WHERE u.active = 1 ORDER BY u.name`
+  );
+  const memberships = {};
+  for (const m of all('SELECT project_id, user_id FROM project_members')) {
+    (memberships[m.project_id] = memberships[m.project_id] || []).push(m.user_id);
+  }
+  const pmData = {
+    users: users.map((u) => ({ id: u.id, name: u.name, role_name: u.role_name || '', team_name: u.team_name || '' })),
+    projects: rows.map((p) => ({
+      id: p.id, code: p.code || '', name: p.name, sort: p.sort || 0, active: p.active,
+      members: memberships[p.id] || [],
+    })),
+  };
   const body = `
   ${msgBar(ctx)}
   <section class="panel"><h2>${edit ? '编辑工程' : '新增工程'}</h2>
@@ -2146,11 +2162,49 @@ function projectsPage(ctx) {
         p.active ? '<span class="badge ok">在建</span>' : '<span class="badge">完工</span>',
         String(one('SELECT COUNT(*) n FROM stock_items WHERE project_id=? AND active=1', p.id).n),
         String(one('SELECT COUNT(*) n FROM project_members WHERE project_id=?', p.id).n),
-        `<a class="mini" href="/projects?edit=${p.id}">编辑</a>${delBtn('project', p.id, p.name, '工程')}`,
+        `<a class="mini" href="/projects?edit=${p.id}" data-edit="${p.id}">编辑成员</a>${delBtn('project', p.id, p.name, '工程')}`,
       ]),
       { empty: '还没有工程' }
     )}
-  </section>`;
+  </section>
+
+  <div class="modal-mask" id="pm-mask" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="pm-title">
+      <div class="modal-head"><b id="pm-title">编辑工程</b><button type="button" class="modal-x" data-close aria-label="关闭">×</button></div>
+      <form method="post" action="/projects/save" id="pm-form">
+        <input type="hidden" name="id" value="">
+        <input type="hidden" name="members" value="">
+        <div class="modal-body">
+          <div class="pm-grid">
+            ${U.field('工程编号', U.input('code', '', { placeholder: '如：HG' }))}
+            ${U.field('工程名称', U.input('name', '', { required: true }), { req: 1 })}
+            ${U.field('排序', U.input('sort', 0, { type: 'number' }))}
+            ${U.field('状态', U.select('active', [{ value: 1, label: '在建' }, { value: 0, label: '已完工' }], 1))}
+          </div>
+          <div class="pm-cols">
+            <div class="pm-col">
+              <div class="pm-col-h"><span>本工程人员</span><span><i id="pm-n-in">0</i> 人</span></div>
+              <select id="pm-in" multiple size="12" aria-label="本工程人员"></select>
+            </div>
+            <div class="pm-arrows">
+              <button type="button" class="pm-arrow" data-move="in" title="加入工程">←</button>
+              <button type="button" class="pm-arrow" data-move="out" title="移出工程">→</button>
+            </div>
+            <div class="pm-col">
+              <div class="pm-col-h"><span>未加入人员</span><span><i id="pm-n-out">0</i> 人</span></div>
+              <select id="pm-out" multiple size="12" aria-label="未加入人员"></select>
+            </div>
+          </div>
+          <p class="muted" style="margin:10px 0 0;font-size:12px">按住 Ctrl 或 Shift 可多选，点中间箭头批量移动；双击某一项也能直接移动。保存后立即生效。</p>
+        </div>
+        <div class="modal-foot">
+          <span class="muted" style="font-size:12px">左：已在本工程　右：未加入</span>
+          <span><button type="button" class="btn" data-close>取消</button> <button class="btn primary">保存</button></span>
+        </div>
+      </form>
+    </div>
+  </div>
+  <script type="application/json" id="pm-data">${JSON.stringify(pmData).replace(/</g, '\\u003c')}</script>`;
   return page(ctx, '工程', '/projects', body);
 }
 
@@ -2164,6 +2218,18 @@ function saveProject(ctx) {
     else run('INSERT INTO projects(code,name,sort,active) VALUES(?,?,?,?)', ...vals);
   } catch {
     return err(ctx, '保存失败：工程名称可能重复', '/projects');
+  }
+  /* 弹窗保存时成员名单一并提交：整表替换，只保留仍然有效的账号 */
+  if (b.id && b.members !== undefined) {
+    const pid = Number(b.id);
+    const ids = String(b.members || '')
+      .split(',')
+      .map((s) => Number(String(s).trim()))
+      .filter((n) => Number.isInteger(n) && n > 0);
+    const valid = new Set(all('SELECT id FROM users WHERE active = 1').map((u) => u.id));
+    const keep = [...new Set(ids)].filter((id) => valid.has(id));
+    run('DELETE FROM project_members WHERE project_id = ?', pid);
+    for (const uid of keep) run('INSERT OR IGNORE INTO project_members(user_id, project_id) VALUES(?, ?)', uid, pid);
   }
   return ctx.flash('/projects', '已保存');
 }
