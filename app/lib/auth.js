@@ -106,7 +106,8 @@ function createSession(userId, meta = {}) {
 function getUserByToken(token) {
   if (!token) return null;
   const row = one(
-    `SELECT u.*, r.code AS role_code, r.name AS role_name, t.name AS team_name
+    `SELECT u.*, r.code AS role_code, r.name AS role_name, t.name AS team_name,
+            s.ip AS session_ip, s.geo_city, s.geo_region, s.geo_at
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      LEFT JOIN roles r ON r.id = u.role_id
@@ -120,11 +121,22 @@ function getUserByToken(token) {
   return row;
 }
 
+function setSessionGeo(token, city, region) {
+  if (!token) return;
+  run(
+    'UPDATE sessions SET geo_city=?, geo_region=?, geo_at=? WHERE token=?',
+    city || null,
+    region || null,
+    new Date().toLocaleString('sv-SE').replace('T', ' '),
+    token
+  );
+}
+
 function destroySession(token) {
   if (token) run('DELETE FROM sessions WHERE token = ?', token);
 }
 
 module.exports = {
   PERM_KEYS, PERM_LABELS, PERM_GROUPS, ROLE_PRESETS,
-  can, permsOf, hashPassword, verifyPassword, createSession, getUserByToken, destroySession,
+  can, permsOf, hashPassword, verifyPassword, createSession, getUserByToken, destroySession, setSessionGeo,
 };

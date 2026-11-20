@@ -1,7 +1,8 @@
 'use strict';
 const crypto = require('node:crypto');
 const { all, one, run, now, today, STATUS, projectScope, nextDocNo, STOCK_SQL } = require('./db');
-const { can, PERM_KEYS, PERM_LABELS, PERM_GROUPS, hashPassword, verifyPassword, createSession } = require('./auth');
+const { can, PERM_KEYS, PERM_LABELS, PERM_GROUPS, hashPassword, verifyPassword, createSession, setSessionGeo } = require('./auth');
+const geo = require('./geo');
 const U = require('./ui');
 const { parseImport, TEMPLATE_HEADER } = require('./sheet');
 const { buildXlsx } = require('./xlsx');
@@ -9,6 +10,17 @@ const idem = require('./idem');
 const audit = require('./audit');
 
 const q1 = (v) => (Array.isArray(v) ? v[0] : v) || '';
+
+/* 登录后在后台识别登录地，写入会话；不阻塞跳转，失败就保持默认城市 */
+function warmGeo(token, ip) {
+  if (!token || geo.isPrivate(ip)) return;
+  geo
+    .lookup(ip)
+    .then((g) => {
+      if (g && g.city) setSessionGeo(token, g.city, g.region);
+    })
+    .catch(() => {});
+}
 const toNum = (v) => {
   const n = Number(String(v == null ? '' : v).replace(/,/g, ''));
   return Number.isFinite(n) ? n : 0;
@@ -104,6 +116,7 @@ function handleLogin(ctx) {
     kickOthers(u.id);
     const token = createSession(u.id, { ip: ctx.ip });
     ctx.setCookie('sid', token, { maxAge: 7 * 86400 });
+    warmGeo(token, ctx.ip);
     audit.write({
       category: 'auth', action: 'login', action_name: '登录', result: 'ok',
       user_id: u.id, username: u.username, user_name: u.name, detail: '登录系统（确认顶替其他会话）', ip: ctx.ip,
@@ -142,6 +155,7 @@ function handleLogin(ctx) {
 
   const token = createSession(user.id, { ip: ctx.ip });
   ctx.setCookie('sid', token, { maxAge: 7 * 86400 });
+  warmGeo(token, ctx.ip);
   audit.write({
     category: 'auth', action: 'login', action_name: '登录', result: 'ok',
     user_id: user.id, username: user.username, user_name: user.name, detail: '登录系统', ip: ctx.ip,
@@ -1774,16 +1788,35 @@ function stockOutPage(ctx, itemId) {
 
 /* ============ 单据查看 ============ */
 /* 天气：点击顶栏天气时调用，强制刷新（60 秒内仍走缓存）
-   城市取当前登录账号的设置，未设置则默认龙口；不同城市各自缓存 */
+   城市优先级：本人手动指定 → 本次登录地（按公网 IP 识别）→ 默认龙口 */
 async function apiWeather(ctx) {
   const force = q1(ctx.query.force) === '1';
-  const city = (ctx.user && ctx.user.wx_city) || 'Longkou';
-  const label = (ctx.user && ctx.user.wx_label) || '龙口';
+  const u = ctx.user || {};
+  const manual = String(u.wx_city || '').trim();
+  let city = manual;
+  let label = String(u.wx_label || '').trim() || manual;
+  let source = manual ? 'manual' : '';
+
+  if (!manual) {
+    let g = u.geo_city ? { city: u.geo_city, region: u.geo_region } : null;
+    if (!g) g = await geo.lookup(u.session_ip).catch(() => null);
+    if (g && g.city) {
+      city = g.city;
+      label = g.city;
+      source = 'auto';
+    }
+  }
+  if (!city) {
+    city = 'Longkou';
+    label = '龙口';
+    source = 'default';
+  }
+
   const w = await require('./weather')
     .get(city, label, force)
     .catch(() => null);
   if (!w) return ctx.json({ ok: false, msg: '天气服务暂时不可用' });
-  return ctx.json({ ok: true, data: w });
+  return ctx.json({ ok: true, data: w, source });
 }
 
 async function aiChat(ctx) {
@@ -2555,19 +2588,28 @@ const CITY_LIST = ['龙口', '北京', '上海', '广州', '深圳', '天津', '
 
 function settingsPage(ctx) {
   const u = one('SELECT wx_city, wx_label FROM users WHERE id=?', ctx.user.id) || {};
-  const city = u.wx_city || '';
-  const effective = u.wx_label || '龙口（默认）';
+  const manual = String(u.wx_city || '').trim();
+  const autoCity = String(ctx.user.geo_city || '').trim();
+  const autoRegion = String(ctx.user.geo_region || '').trim();
+  const privateIp = geo.isPrivate(ctx.user.session_ip);
+  const effective = manual
+    ? '手动指定：' + (u.wx_label || manual)
+    : autoCity
+      ? '自动识别：' + autoCity + (autoRegion && autoRegion !== autoCity ? '（' + autoRegion + '）' : '')
+      : privateIp
+        ? '自动识别：内网登录，暂用龙口'
+        : '自动识别：暂未取到登录地，暂用龙口';
   const body = `
   ${msgBar(ctx)}
   <section class="panel"><h2>天气城市</h2>
     <p class="muted" style="margin:0 0 14px;font-size:12.5px;line-height:1.8">
-      顶栏天气按当前登录账号显示。出差时把这里改成当地城市即可，支持中文、拼音或英文（如 北京 / Beijing）；
-      留空保存则恢复默认龙口。修改只影响本账号，不影响其他同事。
+      顶栏天气在登录后自动显示登录地，无需任何设置。只有想固定某个城市时才在下面填写（支持中文、拼音或英文，如 北京 / Beijing）；
+      清空保存即恢复自动跟随登录地。修改只影响本账号，不影响其他同事。
     </p>
     <form method="post" action="/settings/city" class="form-grid">
-      ${U.field('城市', `<input name="city" list="city-list" value="${U.esc(city)}" placeholder="例如：龙口 / 北京 / Shanghai" autocomplete="off">`, { full: true })}
+      ${U.field('固定城市（可留空）', `<input name="city" list="city-list" value="${U.esc(manual)}" placeholder="留空 = 自动跟随登录地" autocomplete="off">`, { full: true })}
       <datalist id="city-list">${CITY_LIST.map((c) => `<option value="${c}">`).join('')}</datalist>
-      <div class="form-actions full"><button class="btn primary">保存城市</button><span class="muted" style="margin-left:12px;font-size:12.5px">当前生效：${U.esc(effective)}</span></div>
+      <div class="form-actions full"><button class="btn primary">保存</button><span class="muted" style="margin-left:12px;font-size:12.5px">当前生效：${U.esc(effective)}</span></div>
     </form>
   </section>
   <section class="panel"><h2>修改我的密码</h2>
@@ -2585,13 +2627,13 @@ async function saveCity(ctx) {
   const raw = String(ctx.body.city || '').trim().replace(/\s+/g, ' ').slice(0, 40);
   if (!raw) {
     run('UPDATE users SET wx_city=NULL, wx_label=NULL WHERE id=?', ctx.user.id);
-    return ctx.flash('/settings', '已恢复默认城市：龙口');
+    return ctx.flash('/settings', '已改为自动跟随登录地');
   }
   /* 先确认这个城市能取到天气，避免存进去之后顶栏一直报不可用 */
   const w = await require('./weather').get(raw, raw, true).catch(() => null);
   if (!w) return err(ctx, '无法识别该城市，请检查名称（支持中文、拼音或英文）', '/settings');
   run('UPDATE users SET wx_city=?, wx_label=? WHERE id=?', raw, raw, ctx.user.id);
-  return ctx.flash('/settings', '天气城市已改为 ' + raw);
+  return ctx.flash('/settings', '天气城市已固定为 ' + raw);
 }
 
 function savePassword(ctx) {

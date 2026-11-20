@@ -424,6 +424,7 @@
   pop.hidden = true;
   document.body.appendChild(pop);
   var loading = false;
+  var retried = false;
   /* 缓存按账号隔离：同一台电脑换人登录时不能沿用上一个人的城市 */
   var CACHE_KEY = 'wx_v3:' + (window.__UID || '0'); /* 结构变化时改版本号，避免读到旧缓存 */
   var FRESH_MS = 5 * 60 * 1000;
@@ -480,6 +481,7 @@
         );
       })
       .join('');
+    var srcText = d.source === 'auto' ? '按登录地自动识别' : d.source === 'manual' ? '手动设置' : '未识别登录地 · 默认城市';
     pop.innerHTML =
       '<div class="wp-hero">' +
         '<span class="ico">' + d.icon + '</span>' +
@@ -491,7 +493,7 @@
       '</div>' +
       '<div class="wp-head"><b>' + esc(d.city) + ' · 未来三天</b><span>' + esc(d.at) + ' 更新</span></div>' +
       '<div class="wp-days">' + days + '</div>' +
-      '<div class="wp-foot"><a href="/settings">城市不对？去设置</a><span>数据来源 wttr.in</span></div>';
+      '<div class="wp-foot"><span>' + srcText + ' · <a href="/settings">城市不对？去设置</a></span><span>数据来源 wttr.in</span></div>';
   }
   function readCache() {
     try {
@@ -508,8 +510,14 @@
       .then(function (r) { return r.json(); })
       .then(function (j) {
         if (j && j.ok && j.data) {
+          j.data.source = j.source || '';
           paint(j.data);
           writeCache(j.data);
+          /* 登录地还在后台识别时先显示默认城市，几秒后自动再取一次 */
+          if (j.source === 'default' && !force && !retried) {
+            retried = true;
+            setTimeout(function () { fetchWx(false); }, 4000);
+          }
           return j.data;
         }
         return null;

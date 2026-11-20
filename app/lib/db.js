@@ -201,11 +201,14 @@ function migrateReqItemsPerm() {
   run("INSERT OR REPLACE INTO meta(k, v) VALUES('perm_req_items', '1')");
 }
 
-/* 一次性：给会话表补登录时间与 IP，用于"该账号已在别处登录"的提示 */
+/* 一次性：给会话表补登录时间、IP 与登录地，用于"该账号已在别处登录"的提示和顶栏天气 */
 function migrateSessionMeta() {
   const cols = all("SELECT name FROM pragma_table_info('sessions')").map((c) => c.name);
   if (!cols.includes('created_at')) run('ALTER TABLE sessions ADD COLUMN created_at TEXT');
   if (!cols.includes('ip')) run('ALTER TABLE sessions ADD COLUMN ip TEXT');
+  if (!cols.includes('geo_city')) run('ALTER TABLE sessions ADD COLUMN geo_city TEXT');
+  if (!cols.includes('geo_region')) run('ALTER TABLE sessions ADD COLUMN geo_region TEXT');
+  if (!cols.includes('geo_at')) run('ALTER TABLE sessions ADD COLUMN geo_at TEXT');
 }
 
 /* 一次性：给已有「出库查询 / 退料查询」权限的角色补上明细页权限 */

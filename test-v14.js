@@ -32,16 +32,17 @@ const loc = (r) => decodeURIComponent(r.headers.get('location') || '');
   check('个人设置页可打开', st.status === 200);
   check('含天气城市区块', html.includes('天气城市') && html.includes('action="/settings/city"'));
   check('含修改密码区块', html.includes('修改我的密码') && html.includes('action="/password"'));
-  check('默认城市显示龙口', html.includes('当前生效：龙口（默认）'));
+  check('默认按登录地自动识别（内网回退龙口）', html.includes('当前生效：自动识别：内网登录，暂用龙口'));
+  check('页面说明自动跟随登录地', html.includes('自动显示登录地') && html.includes('留空 = 自动跟随登录地'));
 
   const old = await a('/password');
   check('旧「/password」入口跳转到个人设置', old.status === 302 && loc(old).includes('/settings'));
 
-  /* 留空保存 = 恢复默认，不依赖外网 */
+  /* 留空保存 = 恢复自动，不依赖外网 */
   const saved = await a('/settings/city', { method: 'POST', form: { city: '' } });
-  check('留空保存恢复默认', saved.status === 302 && loc(saved).includes('/settings'));
+  check('留空保存恢复自动', saved.status === 302 && loc(saved).includes('已改为自动跟随登录地'));
   const reset = await text(await a('/settings'));
-  check('恢复默认后仍显示龙口', reset.includes('当前生效：龙口（默认）'));
+  check('恢复自动后仍走登录地', reset.includes('当前生效：自动识别：内网登录'));
 
   /* 非管理员也能设置自己的天气城市 */
   const roles = await text(await a('/users'));
@@ -54,7 +55,7 @@ const loc = (r) => decodeURIComponent(r.headers.get('location') || '');
   const kst = await k('/settings');
   check('仓管员可打开个人设置', kst.status === 200);
   const kHtml = await text(kst);
-  check('仓管员默认也是龙口', kHtml.includes('当前生效：龙口（默认）'));
+  check('仓管员同样默认自动', kHtml.includes('当前生效：自动识别：内网登录'));
 
   /* 未登录不得访问设置页 */
   const anon = await fetch(BASE + '/settings', { redirect: 'manual' });
