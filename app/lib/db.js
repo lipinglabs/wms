@@ -58,7 +58,8 @@ CREATE TABLE IF NOT EXISTS role_perms(role_id INTEGER, perm TEXT, PRIMARY KEY(ro
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT UNIQUE, password TEXT, name TEXT,
-  role_id INTEGER, role TEXT, team_id INTEGER, active INTEGER DEFAULT 1, created_at TEXT
+  role_id INTEGER, role TEXT, team_id INTEGER, active INTEGER DEFAULT 1, created_at TEXT,
+  wx_city TEXT, wx_label TEXT
 );
 
 CREATE TABLE IF NOT EXISTS projects(
@@ -233,6 +234,13 @@ function migrateSecAdmin() {
   run("INSERT OR REPLACE INTO meta(k, v) VALUES('seed_secadmin', '1')");
 }
 
+/* 一次性：给账号补天气城市字段（顶栏天气按登录账号显示，出差改当地城市） */
+function migrateUserWeather() {
+  const cols = all("SELECT name FROM pragma_table_info('users')").map((c) => c.name);
+  if (!cols.includes('wx_city')) run('ALTER TABLE users ADD COLUMN wx_city TEXT');
+  if (!cols.includes('wx_label')) run('ALTER TABLE users ADD COLUMN wx_label TEXT');
+}
+
 function migrate() {
   db.exec(SCHEMA);
   const v = one('SELECT v FROM meta WHERE k = ?', 'schema');
@@ -249,6 +257,7 @@ function migrate() {
   migrateReqItemsPerm();
   migrateOutRetItemsPerm();
   migrateSessionMeta();
+  migrateUserWeather();
 
   // 首次升级：给出 5 个常见专业作为起点（只做一次，可自行改删）
   if (!one("SELECT v FROM meta WHERE k = 'seed_majors'")) {

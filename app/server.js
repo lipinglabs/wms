@@ -136,7 +136,9 @@ const ROUTES = [
   { m: 'GET', p: /^\/logout$/, h: (c) => c.logout(), open: true },
 
   { m: 'GET', p: /^\/$/, h: R.dashboard },
-  { m: 'GET', p: /^\/password$/, h: R.passwordPage },
+  { m: 'GET', p: /^\/settings$/, h: R.settingsPage },
+  { m: 'POST', p: /^\/settings\/city$/, h: R.saveCity },
+  { m: 'GET', p: /^\/password$/, h: (c) => c.redirect('/settings') },
   { m: 'POST', p: /^\/password$/, h: R.savePassword },
 
   { m: 'GET', p: /^\/in$/, h: (c) => c.redirect('/in/list') },

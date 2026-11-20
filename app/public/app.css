@@ -68,7 +68,9 @@ nav{padding:6px 8px;overflow:auto;flex:1}
 .wp-row .t{flex:1;display:flex;align-items:center;gap:8px;color:#22314a}
 .wp-row .t i{font-size:22px;font-style:normal;line-height:1}
 .wp-row .deg{width:104px;flex:0 0 104px;text-align:right;color:#1f3352;font-weight:600;font-variant-numeric:tabular-nums}
-.wp-foot{padding:0 24px 15px;font-size:11px;color:#9aa6b7;text-align:right}
+.wp-foot{padding:0 24px 15px;font-size:11px;color:#9aa6b7;display:flex;align-items:center;justify-content:space-between}
+.wp-foot a{color:#5f93d8;text-decoration:none}
+.wp-foot a:hover{text-decoration:underline}
 .wp-row .bar{position:relative;width:104px;flex:0 0 104px;height:6px;border-radius:99px;background:#eaeff6}
 .wp-row .bar b{position:absolute;top:0;height:6px;border-radius:99px;background:linear-gradient(90deg,#8fbcf0,#5f93d8);box-shadow:0 1px 3px rgba(90,130,190,.2)}
 .wp-load{padding:26px 22px;text-align:center;color:#5b6b82;font-size:14px}

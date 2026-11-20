@@ -162,8 +162,8 @@ const code = async (r) => r.status;
   /* ---------- 用户自行修改密码 ---------- */
   const loc = (resp) => decodeURIComponent(resp.headers.get('location') || '');
   const navHtml = await text(await kp('/'));
-  check('侧栏有「修改密码」入口', navHtml.includes('href="/password"'));
-  check('普通用户可打开修改密码页', (await kp('/password')).status === 200);
+  check('侧栏有「个人设置」入口', navHtml.includes('href="/settings"'));
+  check('普通用户可打开个人设置页', (await kp('/settings')).status === 200);
 
   const wrongOld = await kp('/password', { method: 'POST', form: { old: 'wrong-old', new1: 'newpass123', new2: 'newpass123' } });
   check('旧密码错误被拒', loc(wrongOld).includes('当前密码不正确'), loc(wrongOld));

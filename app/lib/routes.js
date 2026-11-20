@@ -1773,11 +1773,14 @@ function stockOutPage(ctx, itemId) {
 }
 
 /* ============ 单据查看 ============ */
-/* 天气：点击顶栏天气时调用，强制刷新（60 秒内仍走缓存） */
+/* 天气：点击顶栏天气时调用，强制刷新（60 秒内仍走缓存）
+   城市取当前登录账号的设置，未设置则默认龙口；不同城市各自缓存 */
 async function apiWeather(ctx) {
   const force = q1(ctx.query.force) === '1';
+  const city = (ctx.user && ctx.user.wx_city) || 'Longkou';
+  const label = (ctx.user && ctx.user.wx_label) || '龙口';
   const w = await require('./weather')
-    .get('Longkou', '龙口', force)
+    .get(city, label, force)
     .catch(() => null);
   if (!w) return ctx.json({ ok: false, msg: '天气服务暂时不可用' });
   return ctx.json({ ok: true, data: w });
@@ -2548,32 +2551,61 @@ function logsPage(ctx) {
   return page(ctx, '系统日志', '/logs', body);
 }
 
-function passwordPage(ctx) {
+const CITY_LIST = ['龙口', '北京', '上海', '广州', '深圳', '天津', '重庆', '青岛', '烟台', '济南', '大连', '沈阳', '长春', '哈尔滨', '西安', '成都', '武汉', '南京', '杭州', '苏州', '厦门', '福州', '郑州', '长沙', '合肥', '昆明', '贵阳', '南宁', '海口', '太原', '石家庄', '呼和浩特', '兰州', '西宁', '银川', '乌鲁木齐', '拉萨', '南昌'];
+
+function settingsPage(ctx) {
+  const u = one('SELECT wx_city, wx_label FROM users WHERE id=?', ctx.user.id) || {};
+  const city = u.wx_city || '';
+  const effective = u.wx_label || '龙口（默认）';
   const body = `
   ${msgBar(ctx)}
+  <section class="panel"><h2>天气城市</h2>
+    <p class="muted" style="margin:0 0 14px;font-size:12.5px;line-height:1.8">
+      顶栏天气按当前登录账号显示。出差时把这里改成当地城市即可，支持中文、拼音或英文（如 北京 / Beijing）；
+      留空保存则恢复默认龙口。修改只影响本账号，不影响其他同事。
+    </p>
+    <form method="post" action="/settings/city" class="form-grid">
+      ${U.field('城市', `<input name="city" list="city-list" value="${U.esc(city)}" placeholder="例如：龙口 / 北京 / Shanghai" autocomplete="off">`, { full: true })}
+      <datalist id="city-list">${CITY_LIST.map((c) => `<option value="${c}">`).join('')}</datalist>
+      <div class="form-actions full"><button class="btn primary">保存城市</button><span class="muted" style="margin-left:12px;font-size:12.5px">当前生效：${U.esc(effective)}</span></div>
+    </form>
+  </section>
   <section class="panel"><h2>修改我的密码</h2>
     <form method="post" action="/password" class="form-grid">
       ${U.field('当前密码', U.input('old', '', { type: 'password', required: true }), { req: 1 })}
       ${U.field('新密码', U.input('new1', '', { type: 'password', required: true }), { req: 1 })}
       ${U.field('确认新密码', U.input('new2', '', { type: 'password', required: true }), { req: 1 })}
-      <div class="form-actions full"><button class="btn primary">保存</button></div>
+      <div class="form-actions full"><button class="btn primary">保存密码</button></div>
     </form>
   </section>`;
-  return page(ctx, '修改密码', '', body);
+  return page(ctx, '个人设置', '', body);
+}
+
+async function saveCity(ctx) {
+  const raw = String(ctx.body.city || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+  if (!raw) {
+    run('UPDATE users SET wx_city=NULL, wx_label=NULL WHERE id=?', ctx.user.id);
+    return ctx.flash('/settings', '已恢复默认城市：龙口');
+  }
+  /* 先确认这个城市能取到天气，避免存进去之后顶栏一直报不可用 */
+  const w = await require('./weather').get(raw, raw, true).catch(() => null);
+  if (!w) return err(ctx, '无法识别该城市，请检查名称（支持中文、拼音或英文）', '/settings');
+  run('UPDATE users SET wx_city=?, wx_label=? WHERE id=?', raw, raw, ctx.user.id);
+  return ctx.flash('/settings', '天气城市已改为 ' + raw);
 }
 
 function savePassword(ctx) {
   const b = ctx.body;
   const u = one('SELECT * FROM users WHERE id=?', ctx.user.id);
-  if (!verifyPassword(String(b.old || ''), u.password)) return err(ctx, '当前密码不正确', '/password');
+  if (!verifyPassword(String(b.old || ''), u.password)) return err(ctx, '当前密码不正确', '/settings');
   const n1 = String(b.new1 || '');
-  if (n1.length < 6) return err(ctx, '新密码至少 6 位', '/password');
-  if (n1 !== String(b.new2 || '')) return err(ctx, '两次输入的新密码不一致', '/password');
+  if (n1.length < 6) return err(ctx, '新密码至少 6 位', '/settings');
+  if (n1 !== String(b.new2 || '')) return err(ctx, '两次输入的新密码不一致', '/settings');
   run('UPDATE users SET password=? WHERE id=?', hashPassword(n1), u.id);
   /* 改完密码把该账号在其它设备上的登录踢掉，当前这台保留 */
   const token = (/(?:^|;\s*)sid=([^;]+)/.exec(String(ctx.req.headers.cookie || '')) || [])[1] || '';
   run('DELETE FROM sessions WHERE user_id=? AND token<>?', u.id, token);
-  return ctx.flash('/password', '密码已修改');
+  return ctx.flash('/settings', '密码已修改');
 }
 
 module.exports = {
@@ -2585,6 +2617,6 @@ module.exports = {
   retNewPage, retPickPage, retSave, retList, retItemsPage,
   stockPage, stockOutPage, docView, exportXlsx, aiChat, apiWeather,
   majorsPage, saveMajor, projectsPage, saveProject, teamsPage, saveTeam,
-  rolesPage, saveRole, createRole, usersPage, saveUser, logsPage, passwordPage, savePassword,
+  rolesPage, saveRole, createRole, usersPage, saveUser, logsPage, settingsPage, saveCity, savePassword,
   deleteBase,
 };

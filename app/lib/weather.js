@@ -3,13 +3,20 @@
    任何失败都返回 null —— 工作台不显示天气块，绝不影响页面其它部分。 */
 const CACHE_MS = 30 * 60 * 1000;
 const FAIL_MS = 5 * 60 * 1000;
-let cache = { at: 0, data: null };
-let failAt = 0;
+const MAX_CITIES = 40;
+/* 按城市分别缓存：本地人员与出差人员同时在线，不能共用一份天气 */
+const slots = new Map(); // key -> { at, data, failAt }
+
+function prune() {
+  if (slots.size <= MAX_CITIES) return;
+  const olds = [...slots.entries()].filter(([, s]) => s.data).sort((a, b) => a[1].at - b[1].at);
+  while (slots.size > MAX_CITIES && olds.length) slots.delete(olds.shift()[0]);
+}
 
 /* WWO 天气代码 → 中文 */
 const CODE_ZH = {
   113: '晴', 116: '多云', 119: '阴', 122: '阴',
-  143: '薄雾', 248: '雾', 260: '冻雾',
+  143: '薄雾', 145: '雾', 148: '雾', 149: '烟霾', 248: '雾', 260: '冻雾',
   176: '局部有雨', 263: '毛毛雨', 266: '毛毛雨',
   293: '小雨', 296: '小雨', 299: '中雨', 302: '中雨', 305: '大雨', 308: '大雨',
   353: '小阵雨', 356: '中阵雨', 359: '大阵雨',
@@ -25,7 +32,7 @@ function iconOf(code) {
   const c = Number(code);
   if (c === 113) return '☀️';
   if ([116, 119, 122].includes(c)) return '⛅';
-  if ([143, 248, 260].includes(c)) return '🌫️';
+  if ([143, 145, 148, 149, 248, 260].includes(c)) return '🌫️';
   if ([200, 386, 389, 392, 395].includes(c)) return '⛈️';
   if ((c >= 323 && c <= 338) || [179, 227, 230, 368, 371].includes(c)) return '❄️';
   if ((c >= 293 && c <= 359) || [176, 263, 266, 281, 284, 311, 314, 317, 320].includes(c)) return '🌧️';
@@ -52,15 +59,22 @@ const DIR = {
 };
 
 async function get(city = 'Longkou', label = '龙口', force = false) {
+  const raw = String(city == null ? '' : city).trim().slice(0, 40) || 'Longkou';
+  const key = raw.toLowerCase();
   const now = Date.now();
+  let slot = slots.get(key);
+  if (!slot) {
+    slot = { at: 0, data: null, failAt: 0 };
+    slots.set(key, slot);
+  }
   /* 手动刷新也至少间隔 60 秒，避免连点把上游打爆 */
   const minGap = force ? 60 * 1000 : CACHE_MS;
-  if (cache.data && now - cache.at < minGap) return cache.data;
-  if (!force && failAt && now - failAt < FAIL_MS) return cache.data || null;
+  if (slot.data && now - slot.at < minGap) return slot.data;
+  if (!force && slot.failAt && now - slot.failAt < FAIL_MS) return slot.data || null;
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 4000);
-    const res = await fetch(`https://wttr.in/${encodeURIComponent(city)}?format=j1`, { signal: ctrl.signal });
+    const res = await fetch(`https://wttr.in/${encodeURIComponent(raw)}?format=j1`, { signal: ctrl.signal });
     clearTimeout(timer);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const j = await res.json();
@@ -94,13 +108,14 @@ async function get(city = 'Longkou', label = '龙口', force = false) {
       days,
       at: new Date().toLocaleString('sv-SE').slice(0, 16),
     };
-    cache = { at: now, data };
-    failAt = 0;
+    slot.at = now;
+    slot.data = data;
+    slot.failAt = 0;
+    prune();
     return data;
   } catch {
-    failAt = now;
-    return cache.data || null;
+    slot.failAt = now;
+    return slot.data || null;
   }
 }
-
 module.exports = { get };

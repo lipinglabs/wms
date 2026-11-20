@@ -70,12 +70,13 @@ function layout({ title, user, active, body, wide, topRight }) {
   <aside class="sidebar">
     <div class="brand"><span class="brand-mark"><img src="/logo.png" alt="龙口海工项目部"></span><div><b>龙口海工项目部</b><small>收发存管理系统</small></div></div>
     <nav>${nav}</nav>
-    ${user ? `<div class="me"><div class="me-name">${esc(user.name)}</div><div class="me-role">${esc(roleName(user))}</div><div class="me-links"><a href="/password">修改密码</a><a href="/logout">退出登录</a></div></div>` : ''}
+    ${user ? `<div class="me"><div class="me-name">${esc(user.name)}</div><div class="me-role">${esc(roleName(user))}</div><div class="me-links"><a href="/settings">个人设置</a><a href="/logout">退出登录</a></div></div>` : ''}
   </aside>
   <main class="main"><header class="topbar"><h1>${esc(title)}</h1><div class="topbar-right"><span class="wx" id="wx-slot" role="button" tabindex="0" hidden></span>${topRight ? `<span class="top-extra">${topRight}</span>` : ''}${user ? `<span class="top-user">${esc(user.name)} · ${esc(roleName(user))}</span>` : ''}</div></header>
   <div class="content"><div class="wm" aria-hidden="true"><span>富强　民主　文明　和谐</span><span>自由　平等　公正　法治</span><span>爱国　敬业　诚信　友善</span></div>${body}</div></main>
 </div>
 ${user ? aiWidget() : ''}
+<script>window.__UID=${user ? user.id : 0}</script>
 <script src="/app.js?v=${assetVer()}"></script>
 </body></html>`;
 }

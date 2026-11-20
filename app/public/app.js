@@ -424,7 +424,8 @@
   pop.hidden = true;
   document.body.appendChild(pop);
   var loading = false;
-  var CACHE_KEY = 'wx_v2'; /* 结构变化时改版本号，避免读到旧缓存 */
+  /* 缓存按账号隔离：同一台电脑换人登录时不能沿用上一个人的城市 */
+  var CACHE_KEY = 'wx_v3:' + (window.__UID || '0'); /* 结构变化时改版本号，避免读到旧缓存 */
   var FRESH_MS = 5 * 60 * 1000;
 
   function esc(s) {
@@ -490,7 +491,7 @@
       '</div>' +
       '<div class="wp-head"><b>' + esc(d.city) + ' · 未来三天</b><span>' + esc(d.at) + ' 更新</span></div>' +
       '<div class="wp-days">' + days + '</div>' +
-      '<div class="wp-foot">数据来源 wttr.in</div>';
+      '<div class="wp-foot"><a href="/settings">城市不对？去设置</a><span>数据来源 wttr.in</span></div>';
   }
   function readCache() {
     try {
@@ -516,10 +517,10 @@
       .catch(function () { return null; });
   }
 
-  /* 进页面时静默填一次，不阻塞渲染 */
+  /* 进页面时先用缓存秒显，同时向服务端取一次最新（城市可能刚改过），不阻塞渲染 */
   var cached = readCache();
   if (cached) paint(cached);
-  else fetchWx(false);
+  fetchWx(false);
 
   btn.addEventListener('click', function (e) {
     e.stopPropagation();
