@@ -6,6 +6,7 @@ const CACHE_MS = 24 * 60 * 60 * 1000;
 const FAIL_MS = 5 * 60 * 1000;
 const MAX = 500;
 const cache = new Map(); // ip -> { at, city, region }
+const inflight = new Map(); // 同一 IP 并发查询合并，避免登录预热与首屏请求各发一遍
 
 /* 内网、回环、链路本地、IPv6 ULA 一律不查（查了也没有意义） */
 function isPrivate(ip) {
@@ -72,9 +73,7 @@ function prune() {
   while (cache.size > MAX && olds.length) cache.delete(olds.shift()[0]);
 }
 
-async function lookup(ip) {
-  const key = String(ip || '').replace(/^::ffff:/i, '').trim();
-  if (isPrivate(key)) return null;
+async function query(key) {
   const now = Date.now();
   const hit = cache.get(key);
   if (hit) {
@@ -99,6 +98,15 @@ async function lookup(ip) {
   cache.set(key, rec);
   prune();
   return { city: rec.city, region: rec.region };
+}
+
+function lookup(ip) {
+  const key = String(ip || '').replace(/^::ffff:/i, '').trim();
+  if (isPrivate(key)) return Promise.resolve(null);
+  if (inflight.has(key)) return inflight.get(key);
+  const p = query(key).finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
 }
 
 module.exports = { lookup, isPrivate, trimCity };

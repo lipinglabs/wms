@@ -1799,7 +1799,13 @@ async function apiWeather(ctx) {
 
   if (!manual) {
     let g = u.geo_city ? { city: u.geo_city, region: u.geo_region } : null;
-    if (!g) g = await geo.lookup(u.session_ip).catch(() => null);
+    if (!g) {
+      /* 首次登录时识别可能还没完成：最多等 2.5 秒，超时先给默认城市，前端 4 秒后会再取一次 */
+      g = await Promise.race([
+        geo.lookup(u.session_ip).catch(() => null),
+        new Promise((r) => setTimeout(() => r(null), 2500)),
+      ]).catch(() => null);
+    }
     if (g && g.city) {
       city = g.city;
       label = g.city;
