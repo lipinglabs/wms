@@ -11,6 +11,7 @@ const RULES = [
   { re: /^\/req\/save$/, action: 'req.create', name: '生成领料单' },
   { re: /^\/req\/(\d+)\/submit$/, action: 'req.submit', name: '提交领料单', doc: 1 },
   { re: /^\/req\/(\d+)\/withdraw$/, action: 'req.withdraw', name: '撤回领料单', doc: 1 },
+  { re: /^\/req\/(\d+)\/delete$/, action: 'req.delete', name: '删除领料单', doc: 1 },
   { re: /^\/req\/(\d+)\/close-line$/, action: 'req.close', name: '放弃领用', doc: 1 },
   { re: /^\/req\/(\d+)\/close-rest$/, action: 'req.close', name: '全部放弃领用', doc: 1 },
   { re: /^\/req\/(\d+)\/unclose$/, action: 'req.unclose', name: '撤销放弃领用', doc: 1 },

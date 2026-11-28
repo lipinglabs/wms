@@ -735,6 +735,9 @@ function reqSave(ctx) {
 /* 了结剩余 = 放弃申请。管理员（doc.admin）与领料员（req.create）都能操作，
    且不限于该单的制单人；仓管员、只读无此权限。 */
 const canCloseReq = (u) => can(u, 'doc.admin') || can(u, 'req.create');
+/* 删除保存中的领料单：管理员可删任意，领料员只能删自己创建的 */
+const canDeleteReq = (u, d) =>
+  !!d && d.status === 'draft' && (can(u, 'doc.admin') || (can(u, 'req.create') && Number(d.created_by) === Number(u.id)));
 
 function reqDetail(ctx, id) {
   const d = docOr404(ctx, id);
@@ -781,6 +784,7 @@ function reqDetail(ctx, id) {
       ${can(ctx.user, 'req.print') ? `<a class="btn" href="/req/${d.id}/print" target="_blank">打印领料单</a>` : ''}
       ${closable && waitLines > 1 ? `<form method="post" action="/req/${d.id}/close-rest" onsubmit="return confirm('将放弃本单全部 ${waitLines} 项待出库数量（合计 ${fmt(waitTotal)}），确定？')"><button class="btn danger">全部放弃领用</button></form>` : ''}
       ${d.status !== 'draft' && can(ctx.user, 'doc.admin') ? `<form method="post" action="/req/${d.id}/withdraw" onsubmit="return confirm('撤回后重新变为保存状态，确定？')"><button class="btn danger">撤回</button></form>` : ''}
+      ${canDeleteReq(ctx.user, d) ? `<form method="post" action="/req/${d.id}/delete" onsubmit="return confirm('删除后不可恢复，确定删除这张保存中的领料单？')"><button class="btn danger">删除</button></form>` : ''}
       <a class="btn" href="/req/list">返回列表</a>
     </div>
   </section>
@@ -894,6 +898,23 @@ function reqWithdraw(ctx, id) {
   if (used > 0) return err(ctx, '已有出库或退料记录，不能撤回', '/req/' + id);
   run("UPDATE docs SET status='draft', modified_by=?, modified_at=? WHERE id=?", ctx.user.id, now(), id);
   return ctx.flash('/req/' + id, '已撤回为保存状态');
+}
+
+/* 删除保存中的领料单：只允许保存状态，且不能有任何下游单据/流水 */
+function reqDelete(ctx, id) {
+  const d = one("SELECT * FROM docs WHERE id=? AND type='REQ'", id);
+  if (!d) return err(ctx, '单据不存在', '/req/list');
+  if (d.status !== 'draft') return err(ctx, '只有保存状态的领料单可以删除；已提交的请先撤回', '/req/' + id);
+  if (!canDeleteReq(ctx.user, d)) return err(ctx, '只能删除自己创建的保存单据', '/req/' + id);
+  const used = one("SELECT COUNT(*) n FROM docs WHERE source_doc_id=? AND type IN ('OUT','RET')", id).n;
+  if (used > 0) return err(ctx, '这张单已有出库或退料记录，不能删除', '/req/' + id);
+  const moved = one('SELECT COUNT(*) n FROM stock_moves WHERE doc_id=?', id).n;
+  if (moved > 0) return err(ctx, '这张单已有库存流水，不能删除', '/req/' + id);
+  run('DELETE FROM req_closures WHERE doc_id=?', id);
+  run('DELETE FROM doc_items WHERE doc_id=?', id);
+  run('DELETE FROM form_tokens WHERE doc_id=?', id);
+  run('DELETE FROM docs WHERE id=?', id);
+  return ctx.flash('/req/list', `已删除领料单 ${d.doc_no}`);
 }
 
 function reqPrint(ctx, id) {
@@ -1039,7 +1060,7 @@ function reqList(ctx) {
       U.esc(d.doc_date || ''), String(d.n), fmt(d.qty), U.esc(d.maker_name || ''),
       U.statusBadge(d.status),
       Number(d.wait_qty) > 1e-9 ? `<span class="warn-num">${fmt(d.wait_qty)}</span>` : '<span class="muted">0</span>',
-      `<a class="mini" href="/req/${d.id}">查看</a>${can(ctx.user, 'req.print') ? ` <a class="mini" href="/req/${d.id}/print" target="_blank">打印</a>` : ''}`,
+      `<a class="mini" href="/req/${d.id}">查看</a>${can(ctx.user, 'req.print') ? ` <a class="mini" href="/req/${d.id}/print" target="_blank">打印</a>` : ''}${canDeleteReq(ctx.user, d) ? ` <form method="post" action="/req/${d.id}/delete" class="inline-del" onsubmit='return confirm("删除后不可恢复，确定删除这张保存中的领料单？")'><button type="submit" class="mini danger">删除</button></form>` : ''}`,
     ]),
     { empty: status === 'part' ? '没有部分出库的单据，很干净' : '没有符合条件的领料单' }
   )}</section>`;
@@ -2725,7 +2746,7 @@ function savePassword(ctx) {
 module.exports = {
   loginPage, handleLogin, dashboard,
   inNewPage, inCreate, inDetail, inSubmit, inVoid, inList, inItemsPage, inTemplate,
-  reqNewPage, reqSave, reqDetail, reqSubmit, reqWithdraw, reqPrint, reqList, reqItemsPage,
+  reqNewPage, reqSave, reqDetail, reqSubmit, reqWithdraw, reqDelete, reqPrint, reqList, reqItemsPage,
   reqCloseLine, reqCloseRest, reqUnclose,
   outNewPage, outPickPage, outSave, outList, outItemsPage, outVoid,
   retNewPage, retPickPage, retSave, retList, retItemsPage,

@@ -158,6 +158,7 @@ const ROUTES = [
   { m: 'GET', p: /^\/req\/(\d+)$/, h: (c, m) => R.reqDetail(c, Number(m[1])), perm: 'req.view' },
   { m: 'POST', p: /^\/req\/(\d+)\/submit$/, h: (c, m) => R.reqSubmit(c, Number(m[1])), perm: 'req.create' },
   { m: 'POST', p: /^\/req\/(\d+)\/withdraw$/, h: (c, m) => R.reqWithdraw(c, Number(m[1])), perm: 'req.view' },
+  { m: 'POST', p: /^\/req\/(\d+)\/delete$/, h: (c, m) => R.reqDelete(c, Number(m[1])), perm: ['doc.admin', 'req.create'] },
   { m: 'POST', p: /^\/req\/(\d+)\/close-line$/, h: (c, m) => R.reqCloseLine(c, Number(m[1])), perm: ['doc.admin', 'req.create'] },
   { m: 'POST', p: /^\/req\/(\d+)\/close-rest$/, h: (c, m) => R.reqCloseRest(c, Number(m[1])), perm: ['doc.admin', 'req.create'] },
   { m: 'POST', p: /^\/req\/(\d+)\/unclose$/, h: (c, m) => R.reqUnclose(c, Number(m[1])), perm: ['doc.admin', 'req.create'] },
