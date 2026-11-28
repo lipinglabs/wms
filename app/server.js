@@ -178,6 +178,7 @@ const ROUTES = [
   { m: 'GET', p: /^\/ret\/(\d+)$/, h: (c, m) => R.retPickPage(c, Number(m[1])), perm: 'ret.create' },
 
   { m: 'GET', p: /^\/stock$/, h: R.stockPage, perm: 'stock.view' },
+  { m: 'POST', p: /^\/stock\/save$/, h: R.stockSaveItem, perm: 'doc.admin' },
   { m: 'GET', p: /^\/stock\/(\d+)\/outs$/, h: (c, m) => R.stockOutPage(c, Number(m[1])), perm: 'stock.view' },
   { m: 'GET', p: /^\/doc\/(\d+)$/, h: (c, m) => R.docView(c, Number(m[1])) },
   { m: 'POST', p: /^\/api\/ai\/chat$/, h: R.aiChat },

@@ -26,6 +26,7 @@ const RULES = [
   { re: /^\/majors\/save$/, action: 'base.major', name: '保存专业' },
   { re: /^\/teams\/save$/, action: 'base.team', name: '保存施工队伍' },
   { re: /^\/base\/delete$/, action: 'base.delete', name: '删除基础档案' },
+  { re: /^\/stock\/save$/, action: 'stock.rename', name: '修正物资名称规格' },
 ];
 
 const DOC_NO_RE = /[A-Z]{2}-[A-Z0-9]+-\d{8}-\d{3}/;

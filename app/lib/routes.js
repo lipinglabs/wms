@@ -1700,6 +1700,8 @@ function stockPage(ctx) {
   const zero = q1(ctx.query.zero) === '1';
   const pids = projectsOf(ctx).map((p) => p.id);
   if (!pids.length) return page(ctx, '库存', '/stock', '<section class="panel">你还没有被分配到任何工程。</section>');
+  const edit = q1(ctx.query.edit) ? one('SELECT * FROM stock_items WHERE id=? AND active=1', Number(q1(ctx.query.edit))) : null;
+  const canEdit = !!ctx.user && ctx.user.role_code === 'admin';
   const where = [`si.project_id IN (${pids.join(',')})`];
   const args = [];
   if (pid) { where.push('si.project_id = ?'); args.push(pid); }
@@ -1707,8 +1709,23 @@ function stockPage(ctx) {
   if (q) { where.push('(si.name LIKE ? OR si.spec LIKE ? OR si.material_code LIKE ? OR si.plan_no LIKE ?)'); args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`); }
   const rows = stockRows(where, args, { positive: !zero });
   const sum = rows.reduce((s2, r) => s2 + Number(r.balance || 0), 0);
+  const backQuery = new URLSearchParams();
+  if (pid) backQuery.set('project', String(pid));
+  if (mid) backQuery.set('major', String(mid));
+  if (q) backQuery.set('q', q);
+  if (zero) backQuery.set('zero', '1');
   const body = `
   ${msgBar(ctx)}
+  ${edit && canEdit ? `<section class="panel"><h2>修正物资名称 / 规格</h2>
+    <p class="muted" style="margin:0 0 12px">当前批次：${U.esc(edit.plan_no || '无计划编号')} ｜ 入库日期 ${U.esc(edit.arrival_date || '—')} ｜ 原名称「${U.esc(edit.name)}」${edit.spec ? ' ｜ 原规格「' + U.esc(edit.spec) + '」' : ''}</p>
+    <form method="post" action="/stock/save" class="form-grid">
+      <input type="hidden" name="id" value="${edit.id}">
+      ${U.field('物资名称', U.input('name', edit.name, { required: true }), { req: 1 })}
+      ${U.field('规格型号', U.input('spec', edit.spec))}
+      <label class="inl full"><input type="checkbox" name="all_same" value="1"> 同时修正本工程本专业内同名同规格的其他批次</label>
+      <div class="form-actions full"><button class="btn primary">保存修正</button><a class="btn" href="/stock${backQuery.toString() ? '?' + backQuery.toString() : ''}">取消</a></div>
+    </form>
+  </section>` : ''}
   <section class="panel">
     <form class="toolbar" method="get" action="/stock">
       ${U.select('project', projectsOf(ctx).map((p) => ({ value: p.id, label: p.name })), pid, { placeholder: '全部工程' })}
@@ -1719,18 +1736,45 @@ function stockPage(ctx) {
       ${can(ctx.user, 'export.xlsx') ? `<a class="btn ghost" href="/export?kind=stock&project=${pid}&major=${mid}&q=${encodeURIComponent(q)}&zero=${zero ? 1 : 0}">导出 Excel</a>` : ''}
       <span class="hint">共 ${rows.length} 条，合计 ${fmt(sum)}</span>
     </form>
-    <p class="muted">同一物资不同批次分行显示、互不合并；结存由入库、出库、退料流水汇总得出。</p>
+    <p class="muted">同一物资不同批次分行显示、互不合并；结存由入库、出库、退料流水汇总得出。${canEdit ? '名称或规格有错别字时点「编辑」修正。' : ''}</p>
   </section>
   <section class="panel">${U.table(
     [{ label: '工程' }, { label: '专业' }, { label: '需求计划编号' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '入库', align: 'r' }, { label: '出库', align: 'r' }, { label: '退料', align: 'r' }, { label: '结存', align: 'r' }, { label: '最近到货' }, { label: '' }],
-    rows.map((r) => [
-      U.esc(r.project_name), U.esc(r.major_name), U.esc(r.plan_no || ''), U.esc(r.name), U.esc(r.spec || ''), U.esc(r.unit),
-      fmt(r.in_qty), fmt(r.out_qty), fmt(r.ret_qty), `<b>${fmt(r.balance)}</b>`, U.esc(r.arrival_date || ''),
-      `<a class="mini" href="/stock/${r.id}/outs" target="_blank">出库明细</a>`,
-    ]),
+    rows.map((r) => {
+      const link = new URLSearchParams(backQuery);
+      link.set('edit', String(r.id));
+      return [
+        U.esc(r.project_name), U.esc(r.major_name), U.esc(r.plan_no || ''), U.esc(r.name), U.esc(r.spec || ''), U.esc(r.unit),
+        fmt(r.in_qty), fmt(r.out_qty), fmt(r.ret_qty), `<b>${fmt(r.balance)}</b>`, U.esc(r.arrival_date || ''),
+        `<a class="mini" href="/stock/${r.id}/outs" target="_blank">出库明细</a>${canEdit ? ` <a class="mini" href="/stock?${link.toString()}">编辑</a>` : ''}`,
+      ];
+    }),
     { empty: '没有库存记录' }
   )}</section>`;
   return page(ctx, '库存', '/stock', body);
+}
+
+/* 修正库存物资的名称 / 规格：同步所有引用该批次的单据明细 */
+function stockSaveItem(ctx) {
+  if (!ctx.user || ctx.user.role_code !== 'admin') return err(ctx, '只有管理员可以修改物资名称和规格', '/stock');
+  const id = Number(ctx.body.id || 0);
+  const it = one('SELECT * FROM stock_items WHERE id=? AND active=1', id);
+  if (!it) return err(ctx, '物资不存在或已作废', '/stock');
+  const name = String(ctx.body.name || '').trim().slice(0, 120);
+  const spec = String(ctx.body.spec || '').trim().slice(0, 160);
+  if (!name) return err(ctx, '物资名称不能为空', '/stock?edit=' + id);
+  const same = ctx.body.all_same === '1';
+  const targets = same
+    ? all(
+        'SELECT * FROM stock_items WHERE active=1 AND name=? AND IFNULL(spec,\'\')=? AND project_id=? AND major_id=?',
+        it.name, it.spec || '', it.project_id, it.major_id
+      )
+    : [it];
+  for (const t of targets) {
+    run('UPDATE stock_items SET name=?, spec=? WHERE id=?', name, spec, t.id);
+    run('UPDATE doc_items SET name=?, spec=? WHERE stock_item_id=?', name, spec, t.id);
+  }
+  return ctx.flash('/stock', `已修正 ${targets.length} 个批次的名称/规格为「${name}」`);
 }
 
 /* ============ 单项物资的出库 / 退库记录 ============ */
@@ -2750,7 +2794,7 @@ module.exports = {
   reqCloseLine, reqCloseRest, reqUnclose,
   outNewPage, outPickPage, outSave, outList, outItemsPage, outVoid,
   retNewPage, retPickPage, retSave, retList, retItemsPage,
-  stockPage, stockOutPage, docView, exportXlsx, aiChat, apiWeather,
+  stockPage, stockSaveItem, stockOutPage, docView, exportXlsx, aiChat, apiWeather,
   majorsPage, saveMajor, projectsPage, saveProject, teamsPage, saveTeam,
   rolesPage, saveRole, createRole, usersPage, saveUser, logsPage, settingsPage, saveCity, savePassword,
   deleteBase,
