@@ -1829,7 +1829,7 @@ function stockOutPage(ctx, itemId) {
     ${U.table(
       [
         { label: '类型' }, { label: '日期' }, { label: '单据号' }, { label: '领料单号' }, { label: '领料队伍' },
-        { label: '数量', align: 'r' }, { label: '经办人' }, { label: '领料单制单人' }, { label: '备注' },
+        { label: '数量', align: 'r' }, { label: '出库人' }, { label: '领料单制单人' }, { label: '备注' },
       ],
       moves.map((m) => {
         const isOut = m.doc_type === 'OUT';
