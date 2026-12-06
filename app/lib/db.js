@@ -77,6 +77,13 @@ CREATE TABLE IF NOT EXISTS teams(
 CREATE TABLE IF NOT EXISTS project_members(
   user_id INTEGER NOT NULL, project_id INTEGER NOT NULL, PRIMARY KEY(user_id, project_id)
 );
+/* 工程可用的专业 / 施工队伍：管理员按工程裁剪，未分配的在下拉中不可见 */
+CREATE TABLE IF NOT EXISTS project_majors(
+  project_id INTEGER NOT NULL, major_id INTEGER NOT NULL, PRIMARY KEY(project_id, major_id)
+);
+CREATE TABLE IF NOT EXISTS project_teams(
+  project_id INTEGER NOT NULL, team_id INTEGER NOT NULL, PRIMARY KEY(project_id, team_id)
+);
 
 /* 库存条目：一条入库明细 = 一个条目；同物资不同批次不合并 */
 CREATE TABLE IF NOT EXISTS stock_items(
@@ -158,7 +165,7 @@ const ROLE_SEED = {
   keeper: ['in.create','in.view','out.create','out.view','ret.create','ret.view','stock.view','req.view','req.items','export.xlsx'],
   picker: ['req.create','req.view','req.print','req.items','stock.view'],
   viewer: ['in.view','req.view','req.items','out.view','ret.view','stock.view'],
-  secadmin: ['in.create','in.view','req.create','req.view','req.print','req.items','out.create','out.view','ret.create','ret.view','stock.view','export.xlsx','doc.admin','scope.all'],
+  secadmin: ['in.create','in.view','req.create','req.view','req.print','req.items','out.create','out.view','ret.create','ret.view','stock.view','export.xlsx','doc.admin','project.scope'],
 };
 const ROLE_TITLE = {
   admin: ['管理员', '全部权限'],
@@ -244,6 +251,29 @@ function migrateUserWeather() {
   if (!cols.includes('wx_label')) run('ALTER TABLE users ADD COLUMN wx_label TEXT');
 }
 
+/* 一次性：现有工程默认拥有当前全部专业/队伍，保持升级前可用范围；之后由管理员裁剪 */
+function migrateProjectScope() {
+  if (one("SELECT v FROM meta WHERE k = 'project_scope_seed'")) return;
+  const majors = all('SELECT id FROM majors WHERE active = 1');
+  const teams = all('SELECT id FROM teams WHERE active = 1');
+  for (const p of all('SELECT id FROM projects')) {
+    for (const m of majors) run('INSERT OR IGNORE INTO project_majors(project_id, major_id) VALUES(?, ?)', p.id, m.id);
+    for (const t of teams) run('INSERT OR IGNORE INTO project_teams(project_id, team_id) VALUES(?, ?)', p.id, t.id);
+  }
+  run("INSERT OR REPLACE INTO meta(k, v) VALUES('project_scope_seed', '1')");
+}
+
+/* 一次性：二级管理员改为按「参与工程」限权，并可配置所辖工程的专业/队伍 */
+function migrateSecAdminScope() {
+  if (one("SELECT v FROM meta WHERE k = 'secadmin_scope'")) return;
+  const r = one("SELECT * FROM roles WHERE code = 'secadmin'");
+  if (r) {
+    run("DELETE FROM role_perms WHERE role_id = ? AND perm = 'scope.all'", r.id);
+    run('INSERT OR IGNORE INTO role_perms(role_id, perm) VALUES(?, ?)', r.id, 'project.scope');
+  }
+  run("INSERT OR REPLACE INTO meta(k, v) VALUES('secadmin_scope', '1')");
+}
+
 function migrate() {
   db.exec(SCHEMA);
   const v = one('SELECT v FROM meta WHERE k = ?', 'schema');
@@ -271,6 +301,10 @@ function migrate() {
   }
   const c = one('SELECT COUNT(*) n FROM users');
   if (c.n === 0) seed();
+
+  /* 必须在角色与专业种子之后执行 */
+  migrateProjectScope();
+  migrateSecAdminScope();
 
   // 清理 7 天前的表单令牌（只用于拦截短时间内的重复提交）
   const cut = new Date(Date.now() - 7 * 864e5).toISOString();

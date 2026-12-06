@@ -29,9 +29,26 @@ const fmt = (v) => U.num(v);
 const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
 const err = (ctx, msg, back) => ctx.flash(back, msg, 'err');
 
+/* 当前用户可见工程 → 已配置的专业/队伍，供前端做下拉联动 */
+function buildScopeMap(user) {
+  const pids = projectScope(user).map((p) => p.id);
+  const map = {};
+  for (const pid of pids) map[pid] = { majors: [], teams: [] };
+  if (pids.length) {
+    const list = pids.join(',');
+    for (const r of all(`SELECT project_id, major_id FROM project_majors WHERE project_id IN (${list})`)) {
+      if (map[r.project_id]) map[r.project_id].majors.push(r.major_id);
+    }
+    for (const r of all(`SELECT project_id, team_id FROM project_teams WHERE project_id IN (${list})`)) {
+      if (map[r.project_id]) map[r.project_id].teams.push(r.team_id);
+    }
+  }
+  return map;
+}
+
 function page(ctx, title, active, body, opt = {}) {
   return ctx.html(
-    U.layout({ title, user: ctx.user, active, body, wide: opt.wide !== false, topRight: opt.topRight }),
+    U.layout({ title, user: ctx.user, active, body, wide: opt.wide !== false, topRight: opt.topRight, scopeMap: ctx.user ? buildScopeMap(ctx.user) : null }),
     opt.status || 200
   );
 }
@@ -168,21 +185,74 @@ const projectsOf = (ctx) => projectScope(ctx.user);
 const majorsOf = () => all('SELECT * FROM majors WHERE active = 1 ORDER BY sort, id');
 const teamsOf = () => all('SELECT * FROM teams WHERE active = 1 ORDER BY sort, id');
 
+/* 工程可用范围：管理员/二级管理员在工程配置里勾选的专业与队伍 */
+const projectMajorIds = (pid) =>
+  new Set(all('SELECT major_id FROM project_majors WHERE project_id = ?', pid).map((r) => r.major_id));
+const projectTeamIds = (pid) =>
+  new Set(all('SELECT team_id FROM project_teams WHERE project_id = ?', pid).map((r) => r.team_id));
+const majorAllowed = (pid, mid) =>
+  !!one('SELECT 1 AS x FROM project_majors WHERE project_id = ? AND major_id = ?', pid, mid);
+const teamAllowed = (pid, tid) =>
+  !!one('SELECT 1 AS x FROM project_teams WHERE project_id = ? AND team_id = ?', pid, tid);
+const majorsOfProject = (pid) =>
+  pid
+    ? all(
+        `SELECT m.* FROM majors m JOIN project_majors pm ON pm.major_id = m.id
+         WHERE pm.project_id = ? AND m.active = 1 ORDER BY m.sort, m.id`,
+        pid
+      )
+    : [];
+const teamsOfProject = (pid) =>
+  pid
+    ? all(
+        `SELECT t.* FROM teams t JOIN project_teams pt ON pt.team_id = t.id
+         WHERE pt.project_id = ? AND t.active = 1 ORDER BY t.sort, t.id`,
+        pid
+      )
+    : [];
+/* 查询筛选：已配置的 + 该工程历史数据里出现过的，保证旧单据仍可查 */
+function majorsForFilter(pid) {
+  if (!pid) return majorsOf();
+  const ids = projectMajorIds(pid);
+  for (const r of all('SELECT DISTINCT major_id FROM docs WHERE project_id = ? AND major_id IS NOT NULL', pid)) ids.add(r.major_id);
+  for (const r of all('SELECT DISTINCT major_id FROM stock_items WHERE project_id = ? AND major_id IS NOT NULL', pid)) ids.add(r.major_id);
+  if (!ids.size) return [];
+  return all(`SELECT * FROM majors WHERE active = 1 AND id IN (${[...ids].join(',')}) ORDER BY sort, id`);
+}
+function teamsForFilter(pid) {
+  if (!pid) return teamsOf();
+  const ids = projectTeamIds(pid);
+  for (const r of all('SELECT DISTINCT team_id FROM docs WHERE project_id = ? AND team_id IS NOT NULL', pid)) ids.add(r.team_id);
+  if (!ids.size) return [];
+  return all(`SELECT * FROM teams WHERE active = 1 AND id IN (${[...ids].join(',')}) ORDER BY sort, id`);
+}
 const projSelect = (ctx, name, value, opt = {}) =>
   U.select(name, projectsOf(ctx).map((p) => ({ value: p.id, label: p.name })), value, {
     required: opt.required,
     placeholder: opt.placeholder || '请选择工程',
   });
-const majorSelect = (name, value, opt = {}) =>
-  U.select(name, majorsOf().map((m) => ({ value: m.id, label: m.name })), value, {
+const majorSelect = (name, value, opt = {}) => {
+  const list = opt.projectId
+    ? opt.forFilter
+      ? majorsForFilter(opt.projectId)
+      : majorsOfProject(opt.projectId)
+    : majorsOf();
+  return U.select(name, list.map((m) => ({ value: m.id, label: m.name })), value, {
     required: opt.required,
     placeholder: opt.placeholder || '请选择专业',
   });
-const teamSelect = (name, value, opt = {}) =>
-  U.select(name, teamsOf().map((t) => ({ value: t.id, label: t.name })), value, {
+};
+const teamSelect = (name, value, opt = {}) => {
+  const list = opt.projectId
+    ? opt.forFilter
+      ? teamsForFilter(opt.projectId)
+      : teamsOfProject(opt.projectId)
+    : teamsOf();
+  return U.select(name, list.map((t) => ({ value: t.id, label: t.name })), value, {
     required: opt.required,
     placeholder: opt.placeholder || '请选择施工队伍',
   });
+};
 
 function stockRows(where = [], args = [], opts = {}) {
   const cond = ['si.active = 1', ...where];
@@ -367,6 +437,7 @@ function inCreate(ctx) {
   const major = one('SELECT * FROM majors WHERE id = ?', majorId);
   if (!project || !major) return err(ctx, '请选择工程和专业', '/in/new');
   if (!projectsOf(ctx).some((p) => p.id === projectId)) return err(ctx, '该工程不在你的权限范围', '/in/new');
+  if (!majorAllowed(projectId, majorId)) return err(ctx, '该工程未配置此专业，请先在工程配置中分配', '/in/new');
 
   let rows;
   try {
@@ -591,7 +662,7 @@ function inItemsPage(ctx) {
   <section class="panel">
     <form class="toolbar" method="get" action="/in/items">
       ${U.select('project', projectsOf(ctx).map((p) => ({ value: p.id, label: p.name })), pid, { placeholder: '全部工程' })}
-      ${U.select('major', majorsOf().map((m) => ({ value: m.id, label: m.name })), mid, { placeholder: '全部专业' })}
+      ${U.select('major', majorsForFilter(pid).map((m) => ({ value: m.id, label: m.name })), mid, { placeholder: '全部专业' })}
       <input type="date" name="from" value="${U.esc(from)}"> <span class="muted">至</span> <input type="date" name="to" value="${U.esc(to)}">
       <input name="plan" value="${U.esc(plan)}" placeholder="需求计划编号">
       <input name="q" value="${U.esc(q)}" placeholder="物资 / 规格 / 编码 / 计划编号">
@@ -630,8 +701,8 @@ function reqNewPage(ctx) {
     <h2>领用登记</h2>
     <form class="toolbar" method="get" action="/req/new">
       ${projSelect(ctx, 'project', pid)}
-      ${teamSelect('team', tid)}
-      ${majorSelect('major', mid)}
+      ${teamSelect('team', tid, { projectId: pid })}
+      ${majorSelect('major', mid, { projectId: pid })}
       <button class="btn">列出该工程现存物资</button>
     </form>
     <p class="muted">同一张领料单只能领一个专业的物资；「可申请」= 结存 − 其他已提交未出库领料单的占用量，防止超领。</p>
@@ -684,6 +755,9 @@ function reqSave(ctx) {
   const mid = Number(b.major_id || 0);
   if (!pid || !tid || !mid) return err(ctx, '请选择工程、施工队伍和专业', '/req/new');
   const back = `/req/new?project=${pid}&team=${tid}&major=${mid}`;
+  if (!projectsOf(ctx).some((p) => p.id === pid)) return err(ctx, '该工程不在你的权限范围', back);
+  if (!majorAllowed(pid, mid)) return err(ctx, '该工程未配置此专业，请先在工程配置中分配', back);
+  if (!teamAllowed(pid, tid)) return err(ctx, '该工程未配置此施工队伍，请先在工程配置中分配', back);
   const picks = arr(b.pick).map(Number).filter(Boolean);
   if (!picks.length) return err(ctx, '请至少勾选一条物资', back);
 
@@ -1042,7 +1116,7 @@ function reqList(ctx) {
   <section class="panel">
     <form class="toolbar" method="get" action="/req/list">
       ${U.select('project', projectsOf(ctx).map((p) => ({ value: p.id, label: p.name })), pid, { placeholder: '全部工程' })}
-      ${U.select('team', teamsOf().map((t) => ({ value: t.id, label: t.name })), tid, { placeholder: '全部领料单位' })}
+      ${U.select('team', teamsForFilter(pid).map((t) => ({ value: t.id, label: t.name })), tid, { placeholder: '全部领料单位' })}
       <input type="date" name="from" value="${U.esc(from)}"> <span class="muted">至</span> <input type="date" name="to" value="${U.esc(to)}">
       <input name="no" value="${U.esc(no)}" placeholder="制单编号">
       <input name="maker" value="${U.esc(maker)}" placeholder="制单人">
@@ -1135,8 +1209,8 @@ function reqItemsPage(ctx) {
   <section class="panel">
     <form class="toolbar" method="get" action="/req/items">
       ${projSelect(ctx, 'project', f.pid, { placeholder: '全部工程' })}
-      ${majorSelect('major', f.mid, { placeholder: '全部专业' })}
-      ${teamSelect('team', f.tid, { placeholder: '全部施工队伍' })}
+      ${majorSelect('major', f.mid, { placeholder: '全部专业', projectId: f.pid, forFilter: true })}
+      ${teamSelect('team', f.tid, { placeholder: '全部施工队伍', projectId: f.pid, forFilter: true })}
       <input name="maker" value="${U.esc(f.maker)}" placeholder="制单人" style="width:110px">
       <label class="inl"><input type="date" name="from" value="${U.esc(f.from)}"> 至 <input type="date" name="to" value="${U.esc(f.to)}"></label>
       <label class="inl"><input type="checkbox" name="open" value="1"${f.open ? ' checked' : ''}> 未出库</label>
@@ -1231,8 +1305,8 @@ function outRetItemsPage(ctx, type, o) {
   <section class="panel">
     <form class="toolbar" method="get" action="${o.active}">
       ${projSelect(ctx, 'project', f.pid, { placeholder: '全部工程' })}
-      ${majorSelect('major', f.mid, { placeholder: '全部专业' })}
-      ${teamSelect('team', f.tid, { placeholder: '全部施工队伍' })}
+      ${majorSelect('major', f.mid, { placeholder: '全部专业', projectId: f.pid, forFilter: true })}
+      ${teamSelect('team', f.tid, { placeholder: '全部施工队伍', projectId: f.pid, forFilter: true })}
       <input name="who" value="${U.esc(f.who)}" placeholder="${o.whoLabel}" style="width:110px">
       <label class="inl"><input type="date" name="from" value="${U.esc(f.from)}"> 至 <input type="date" name="to" value="${U.esc(f.to)}"></label>
       <input name="q" value="${U.esc(f.q)}" placeholder="物资 / 规格 / 计划编号 / 单号">
@@ -1485,7 +1559,7 @@ function outList(ctx) {
   <section class="panel">
     <form class="toolbar" method="get" action="/out/list">
       ${U.select('project', projectsOf(ctx).map((p) => ({ value: p.id, label: p.name })), pid, { placeholder: '全部工程' })}
-      ${U.select('team', teamsOf().map((t) => ({ value: t.id, label: t.name })), tid, { placeholder: '全部领料单位' })}
+      ${U.select('team', teamsForFilter(pid).map((t) => ({ value: t.id, label: t.name })), tid, { placeholder: '全部领料单位' })}
       <input type="date" name="from" value="${U.esc(from)}"> <span class="muted">至</span> <input type="date" name="to" value="${U.esc(to)}">
       <input name="who" value="${U.esc(who)}" placeholder="出库人">
       <input name="q" value="${U.esc(q)}" placeholder="单号 / 物资 / 规格 / 计划编号">
@@ -1729,7 +1803,7 @@ function stockPage(ctx) {
   <section class="panel">
     <form class="toolbar" method="get" action="/stock">
       ${U.select('project', projectsOf(ctx).map((p) => ({ value: p.id, label: p.name })), pid, { placeholder: '全部工程' })}
-      ${U.select('major', majorsOf().map((m) => ({ value: m.id, label: m.name })), mid, { placeholder: '全部专业' })}
+      ${U.select('major', majorsForFilter(pid).map((m) => ({ value: m.id, label: m.name })), mid, { placeholder: '全部专业' })}
       <input name="q" value="${U.esc(q)}" placeholder="物资 / 规格 / 编码 / 计划编号">
       <label class="inl"><input type="checkbox" name="zero" value="1"${zero ? ' checked' : ''}> 显示 0 数量物资</label>
       <button class="btn">查询</button>
@@ -2181,7 +2255,13 @@ function saveMajor(ctx) {
   const vals = [name, Number(b.sort || 0), b.active === '0' ? 0 : 1];
   try {
     if (b.id) run('UPDATE majors SET name=?, sort=?, active=? WHERE id=?', ...vals, Number(b.id));
-    else run('INSERT INTO majors(name,sort,active) VALUES(?,?,?)', ...vals);
+    else {
+      const r = run('INSERT INTO majors(name,sort,active) VALUES(?,?,?)', ...vals);
+      const mid = Number(r.lastInsertRowid);
+      for (const p of all('SELECT id FROM projects')) {
+        run('INSERT OR IGNORE INTO project_majors(project_id, major_id) VALUES(?, ?)', p.id, mid);
+      }
+    }
   } catch {
     return err(ctx, '保存失败：专业名称可能重复', '/majors');
   }
@@ -2189,27 +2269,66 @@ function saveMajor(ctx) {
 }
 
 function projectsPage(ctx) {
-  const rows = all('SELECT * FROM projects ORDER BY sort, id');
-  const edit = q1(ctx.query.edit) ? one('SELECT * FROM projects WHERE id=?', Number(q1(ctx.query.edit))) : null;
-  const users = all(
-    `SELECT u.id, u.name, r.name AS role_name, t.name AS team_name
-     FROM users u LEFT JOIN roles r ON r.id = u.role_id LEFT JOIN teams t ON t.id = u.team_id
-     WHERE u.active = 1 ORDER BY u.name`
-  );
+  const isAdmin = ctx.user.role_code === 'admin';
+  const rows = isAdmin ? all('SELECT * FROM projects ORDER BY sort, id') : projectsOf(ctx);
+  const edit = isAdmin && q1(ctx.query.edit) ? one('SELECT * FROM projects WHERE id=?', Number(q1(ctx.query.edit))) : null;
+  const users = isAdmin
+    ? all(
+        `SELECT u.id, u.name, r.name AS role_name, t.name AS team_name
+         FROM users u LEFT JOIN roles r ON r.id = u.role_id LEFT JOIN teams t ON t.id = u.team_id
+         WHERE u.active = 1 ORDER BY u.name`
+      )
+    : [];
   const memberships = {};
-  for (const m of all('SELECT project_id, user_id FROM project_members')) {
-    (memberships[m.project_id] = memberships[m.project_id] || []).push(m.user_id);
+  if (isAdmin) {
+    for (const m of all('SELECT project_id, user_id FROM project_members')) {
+      (memberships[m.project_id] = memberships[m.project_id] || []).push(m.user_id);
+    }
+  }
+  const majorDict = all('SELECT id, name FROM majors WHERE active = 1 ORDER BY sort, id');
+  const teamDict = all('SELECT id, name FROM teams WHERE active = 1 ORDER BY sort, id');
+  const pmMajors = {};
+  const pmTeams = {};
+  for (const r of all('SELECT project_id, major_id FROM project_majors')) {
+    (pmMajors[r.project_id] = pmMajors[r.project_id] || []).push(r.major_id);
+  }
+  for (const r of all('SELECT project_id, team_id FROM project_teams')) {
+    (pmTeams[r.project_id] = pmTeams[r.project_id] || []).push(r.team_id);
   }
   const pmData = {
+    admin: isAdmin,
     users: users.map((u) => ({ id: u.id, name: u.name, role_name: u.role_name || '', team_name: u.team_name || '' })),
+    majors: majorDict.map((m) => ({ id: m.id, name: m.name })),
+    teams: teamDict.map((t) => ({ id: t.id, name: t.name })),
     projects: rows.map((p) => ({
       id: p.id, code: p.code || '', name: p.name, sort: p.sort || 0, active: p.active,
       members: memberships[p.id] || [],
+      majors: pmMajors[p.id] || [],
+      teams: pmTeams[p.id] || [],
     })),
   };
+
+  const transfer = (group, leftTitle, rightTitle) => `
+    <div class="pm-panel" data-panel="${group}" hidden>
+      <div class="pm-cols">
+        <div class="pm-col">
+          <div class="pm-col-h"><span>${leftTitle}</span><span><i id="pm-${group}-n-in">0</i></span></div>
+          <select id="pm-${group}-in" multiple size="12" aria-label="${leftTitle}"></select>
+        </div>
+        <div class="pm-arrows">
+          <button type="button" class="pm-arrow" data-move="in" data-group="${group}" title="加入工程">←</button>
+          <button type="button" class="pm-arrow" data-move="out" data-group="${group}" title="移出工程">→</button>
+        </div>
+        <div class="pm-col">
+          <div class="pm-col-h"><span>${rightTitle}</span><span><i id="pm-${group}-n-out">0</i></span></div>
+          <select id="pm-${group}-out" multiple size="12" aria-label="${rightTitle}"></select>
+        </div>
+      </div>
+    </div>`;
+
   const body = `
   ${msgBar(ctx)}
-  <section class="panel"><h2>${edit ? '编辑工程' : '新增工程'}</h2>
+  ${isAdmin ? `<section class="panel"><h2>${edit ? '编辑工程' : '新增工程'}</h2>
     <form method="post" action="/projects/save" class="form-grid">
       <input type="hidden" name="id" value="${edit ? edit.id : ''}">
       ${U.field('工程编号', U.input('code', edit && edit.code, { placeholder: '如：HG' }), {})}
@@ -2218,52 +2337,77 @@ function projectsPage(ctx) {
       ${U.field('状态', U.select('active', [{ value: 1, label: '在建' }, { value: 0, label: '已完工' }], edit ? edit.active : 1))}
       <div class="form-actions full"><button class="btn primary">保存</button>${edit ? '<a class="btn" href="/projects">取消</a>' : ''}</div>
     </form>
-  </section>
+  </section>` : ''}
   <section class="panel"><h2>工程列表</h2>
     ${U.table(
-      [{ label: '工程名称' }, { label: '编号' }, { label: '排序', align: 'r' }, { label: '状态' }, { label: '库存条目', align: 'r' }, { label: '成员', align: 'r' }, { label: '' }],
-      rows.map((p) => [
-        U.esc(p.name), U.esc(p.code || ''), String(p.sort || 0),
-        p.active ? '<span class="badge ok">在建</span>' : '<span class="badge">完工</span>',
-        String(one('SELECT COUNT(*) n FROM stock_items WHERE project_id=? AND active=1', p.id).n),
-        String(one('SELECT COUNT(*) n FROM project_members WHERE project_id=?', p.id).n),
-        `<a class="mini" href="/projects?edit=${p.id}" data-edit="${p.id}">编辑成员</a>${delBtn('project', p.id, p.name, '工程')}`,
-      ]),
-      { empty: '还没有工程' }
+      isAdmin
+        ? [{ label: '工程名称' }, { label: '编号' }, { label: '排序', align: 'r' }, { label: '状态' }, { label: '库存条目', align: 'r' }, { label: '成员', align: 'r' }, { label: '专业', align: 'r' }, { label: '队伍', align: 'r' }, { label: '' }]
+        : [{ label: '工程名称' }, { label: '编号' }, { label: '状态' }, { label: '专业', align: 'r' }, { label: '队伍', align: 'r' }, { label: '' }],
+      rows.map((p) => {
+        const mCount = String(pmMajors[p.id] ? pmMajors[p.id].length : 0);
+        const tCount = String(pmTeams[p.id] ? pmTeams[p.id].length : 0);
+        return isAdmin
+          ? [
+              U.esc(p.name), U.esc(p.code || ''), String(p.sort || 0),
+              p.active ? '<span class="badge ok">在建</span>' : '<span class="badge">完工</span>',
+              String(one('SELECT COUNT(*) n FROM stock_items WHERE project_id=? AND active=1', p.id).n),
+              String(one('SELECT COUNT(*) n FROM project_members WHERE project_id=?', p.id).n),
+              mCount, tCount,
+              `<a class="mini" href="/projects?edit=${p.id}" data-edit="${p.id}">编辑</a>${delBtn('project', p.id, p.name, '工程')}`,
+            ]
+          : [
+              U.esc(p.name), U.esc(p.code || ''),
+              p.active ? '<span class="badge ok">在建</span>' : '<span class="badge">完工</span>',
+              mCount, tCount,
+              `<a class="mini" href="/projects?edit=${p.id}" data-edit="${p.id}">配置专业/队伍</a>`,
+            ];
+      }),
+      { empty: isAdmin ? '还没有工程' : '你还没有被分配到任何工程' }
     )}
   </section>
 
   <div class="modal-mask" id="pm-mask" hidden>
     <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="pm-title">
-      <div class="modal-head"><b id="pm-title">编辑工程</b><button type="button" class="modal-x" data-close aria-label="关闭">×</button></div>
-      <form method="post" action="/projects/save" id="pm-form">
+      <div class="modal-head"><b id="pm-title">${isAdmin ? '编辑工程' : '配置工程范围'}</b><button type="button" class="modal-x" data-close aria-label="关闭">×</button></div>
+      <form method="post" action="${isAdmin ? '/projects/save' : '/projects/scope'}" id="pm-form" data-mode="${isAdmin ? 'admin' : 'scope'}">
         <input type="hidden" name="id" value="">
-        <input type="hidden" name="members" value="">
+        ${isAdmin ? '<input type="hidden" name="members" value="">' : ''}
+        <input type="hidden" name="majors" value="">
+        <input type="hidden" name="teams" value="">
         <div class="modal-body">
-          <div class="pm-grid">
+          ${isAdmin ? `<div class="pm-grid">
             ${U.field('工程编号', U.input('code', '', { placeholder: '如：HG' }))}
             ${U.field('工程名称', U.input('name', '', { required: true }), { req: 1 })}
             ${U.field('排序', U.input('sort', 0, { type: 'number' }))}
             ${U.field('状态', U.select('active', [{ value: 1, label: '在建' }, { value: 0, label: '已完工' }], 1))}
+          </div>` : ''}
+          <div class="pm-tabs">
+            ${isAdmin ? '<button type="button" class="pm-tab active" data-tab="people">人员</button>' : ''}
+            <button type="button" class="pm-tab${isAdmin ? '' : ' active'}" data-tab="majors">专业</button>
+            <button type="button" class="pm-tab" data-tab="teams">施工队伍</button>
           </div>
-          <div class="pm-cols">
-            <div class="pm-col">
-              <div class="pm-col-h"><span>本工程人员</span><span><i id="pm-n-in">0</i> 人</span></div>
-              <select id="pm-in" multiple size="12" aria-label="本工程人员"></select>
+          ${isAdmin ? `<div class="pm-panel" data-panel="people">
+            <div class="pm-cols">
+              <div class="pm-col">
+                <div class="pm-col-h"><span>本工程人员</span><span><i id="pm-people-n-in">0</i> 人</span></div>
+                <select id="pm-people-in" multiple size="12" aria-label="本工程人员"></select>
+              </div>
+              <div class="pm-arrows">
+                <button type="button" class="pm-arrow" data-move="in" data-group="people" title="加入工程">←</button>
+                <button type="button" class="pm-arrow" data-move="out" data-group="people" title="移出工程">→</button>
+              </div>
+              <div class="pm-col">
+                <div class="pm-col-h"><span>未加入人员</span><span><i id="pm-people-n-out">0</i> 人</span></div>
+                <select id="pm-people-out" multiple size="12" aria-label="未加入人员"></select>
+              </div>
             </div>
-            <div class="pm-arrows">
-              <button type="button" class="pm-arrow" data-move="in" title="加入工程">←</button>
-              <button type="button" class="pm-arrow" data-move="out" title="移出工程">→</button>
-            </div>
-            <div class="pm-col">
-              <div class="pm-col-h"><span>未加入人员</span><span><i id="pm-n-out">0</i> 人</span></div>
-              <select id="pm-out" multiple size="12" aria-label="未加入人员"></select>
-            </div>
-          </div>
+          </div>` : ''}
+          ${transfer('majors', '本工程专业', '未分配专业')}
+          ${transfer('teams', '本工程队伍', '未分配队伍')}
           <p class="muted" style="margin:10px 0 0;font-size:12px">按住 Ctrl 或 Shift 可多选，点中间箭头批量移动；双击某一项也能直接移动。保存后立即生效。</p>
         </div>
         <div class="modal-foot">
-          <span class="muted" style="font-size:12px">左：已在本工程　右：未加入</span>
+          <span class="muted" style="font-size:12px">${isAdmin ? '人员、专业、队伍分别配置' : '只配置本工程可用的专业与施工队伍'}</span>
           <span><button type="button" class="btn" data-close>取消</button> <button class="btn primary">保存</button></span>
         </div>
       </form>
@@ -2273,20 +2417,38 @@ function projectsPage(ctx) {
   return page(ctx, '工程', '/projects', body);
 }
 
+/* 整表替换某工程的专业或队伍；只保留仍然启用的字典项 */
+function replaceProjectScope(pid, kind, csv) {
+  const table = kind === 'major' ? 'project_majors' : 'project_teams';
+  const col = kind === 'major' ? 'major_id' : 'team_id';
+  const dict = kind === 'major' ? 'majors' : 'teams';
+  const ids = String(csv || '')
+    .split(',')
+    .map((s) => Number(String(s).trim()))
+    .filter((n) => Number.isInteger(n) && n > 0);
+  const valid = new Set(all(`SELECT id FROM ${dict} WHERE active = 1`).map((r) => r.id));
+  const keep = [...new Set(ids)].filter((id) => valid.has(id));
+  run(`DELETE FROM ${table} WHERE project_id = ?`, pid);
+  for (const ref of keep) run(`INSERT OR IGNORE INTO ${table}(project_id, ${col}) VALUES(?, ?)`, pid, ref);
+}
+
 function saveProject(ctx) {
   const b = ctx.body;
   const name = String(b.name || '').trim();
   if (!name) return err(ctx, '工程名称必填', '/projects');
   const vals = [String(b.code || '').trim() || null, name, Number(b.sort || 0), b.active === '0' ? 0 : 1];
+  let pid = Number(b.id || 0);
   try {
     if (b.id) run('UPDATE projects SET code=?, name=?, sort=?, active=? WHERE id=?', ...vals, Number(b.id));
-    else run('INSERT INTO projects(code,name,sort,active) VALUES(?,?,?,?)', ...vals);
+    else {
+      const r = run('INSERT INTO projects(code,name,sort,active) VALUES(?,?,?,?)', ...vals);
+      pid = Number(r.lastInsertRowid);
+    }
   } catch {
     return err(ctx, '保存失败：工程名称可能重复', '/projects');
   }
   /* 弹窗保存时成员名单一并提交：整表替换，只保留仍然有效的账号 */
   if (b.id && b.members !== undefined) {
-    const pid = Number(b.id);
     const ids = String(b.members || '')
       .split(',')
       .map((s) => Number(String(s).trim()))
@@ -2296,7 +2458,31 @@ function saveProject(ctx) {
     run('DELETE FROM project_members WHERE project_id = ?', pid);
     for (const uid of keep) run('INSERT OR IGNORE INTO project_members(user_id, project_id) VALUES(?, ?)', uid, pid);
   }
+  if (b.majors !== undefined) replaceProjectScope(pid, 'major', b.majors);
+  if (b.teams !== undefined) replaceProjectScope(pid, 'team', b.teams);
+  /* 新工程默认拥有当前全部专业/队伍，管理员再按需裁剪 */
+  if (!b.id) {
+    for (const m of all('SELECT id FROM majors WHERE active = 1')) {
+      run('INSERT OR IGNORE INTO project_majors(project_id, major_id) VALUES(?, ?)', pid, m.id);
+    }
+    for (const t of all('SELECT id FROM teams WHERE active = 1')) {
+      run('INSERT OR IGNORE INTO project_teams(project_id, team_id) VALUES(?, ?)', pid, t.id);
+    }
+  }
   return ctx.flash('/projects', '已保存');
+}
+
+/* 二级管理员：只配置自己被赋予工程的专业 / 队伍 */
+function saveProjectScope(ctx) {
+  const pid = Number(ctx.body.id || 0);
+  const p = one('SELECT * FROM projects WHERE id=?', pid);
+  if (!p) return err(ctx, '工程不存在', '/projects');
+  if (ctx.user.role_code !== 'admin' && !projectsOf(ctx).some((x) => x.id === pid)) {
+    return err(ctx, '只能配置自己有权限的工程', '/projects');
+  }
+  if (ctx.body.majors !== undefined) replaceProjectScope(pid, 'major', ctx.body.majors);
+  if (ctx.body.teams !== undefined) replaceProjectScope(pid, 'team', ctx.body.teams);
+  return ctx.flash('/projects', '已保存工程的专业 / 队伍配置');
 }
 
 function teamsPage(ctx) {
@@ -2335,7 +2521,13 @@ function saveTeam(ctx) {
   const vals = [name, Number(b.sort || 0), b.active === '0' ? 0 : 1];
   try {
     if (b.id) run('UPDATE teams SET name=?, sort=?, active=? WHERE id=?', ...vals, Number(b.id));
-    else run('INSERT INTO teams(name,sort,active) VALUES(?,?,?)', ...vals);
+    else {
+      const r = run('INSERT INTO teams(name,sort,active) VALUES(?,?,?)', ...vals);
+      const tid = Number(r.lastInsertRowid);
+      for (const p of all('SELECT id FROM projects')) {
+        run('INSERT OR IGNORE INTO project_teams(project_id, team_id) VALUES(?, ?)', p.id, tid);
+      }
+    }
   } catch {
     return err(ctx, '保存失败：队伍名称可能重复', '/teams');
   }
@@ -2431,7 +2623,11 @@ const BASE_DEL = {
       ['库存条目', one('SELECT COUNT(*) n FROM stock_items WHERE project_id=?', id).n],
       ['单据', one('SELECT COUNT(*) n FROM docs WHERE project_id=?', id).n],
     ],
-    cleanup: (id) => run('DELETE FROM project_members WHERE project_id=?', id),
+    cleanup: (id) => {
+      run('DELETE FROM project_members WHERE project_id=?', id);
+      run('DELETE FROM project_majors WHERE project_id=?', id);
+      run('DELETE FROM project_teams WHERE project_id=?', id);
+    },
   },
   major: {
     perm: 'base.major', label: '专业', table: 'majors', back: '/majors', nameCol: 'name',
@@ -2439,6 +2635,7 @@ const BASE_DEL = {
       ['库存条目', one('SELECT COUNT(*) n FROM stock_items WHERE major_id=?', id).n],
       ['单据', one('SELECT COUNT(*) n FROM docs WHERE major_id=?', id).n],
     ],
+    cleanup: (id) => run('DELETE FROM project_majors WHERE major_id=?', id),
   },
   team: {
     perm: 'base.team', label: '施工队伍', table: 'teams', back: '/teams', nameCol: 'name',
@@ -2446,6 +2643,7 @@ const BASE_DEL = {
       ['单据', one('SELECT COUNT(*) n FROM docs WHERE team_id=?', id).n],
       ['用户', one('SELECT COUNT(*) n FROM users WHERE team_id=?', id).n],
     ],
+    cleanup: (id) => run('DELETE FROM project_teams WHERE team_id=?', id),
   },
   user: {
     perm: 'sys.user', label: '用户', table: 'users', back: '/users', nameCol: 'name',
@@ -2795,7 +2993,7 @@ module.exports = {
   outNewPage, outPickPage, outSave, outList, outItemsPage, outVoid,
   retNewPage, retPickPage, retSave, retList, retItemsPage,
   stockPage, stockSaveItem, stockOutPage, docView, exportXlsx, aiChat, apiWeather,
-  majorsPage, saveMajor, projectsPage, saveProject, teamsPage, saveTeam,
+  majorsPage, saveMajor, projectsPage, saveProject, saveProjectScope, teamsPage, saveTeam,
   rolesPage, saveRole, createRole, usersPage, saveUser, logsPage, settingsPage, saveCity, savePassword,
   deleteBase,
 };

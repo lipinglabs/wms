@@ -362,3 +362,9 @@ table.items td .sub{font-size:12px;color:var(--muted)}
 @media (max-width:720px){.pm-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pm-cols{grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr)}.pm-col select{height:200px}}
 /* 弹窗必须脱离内容流的 relative 规则，否则遮罩只覆盖自身高度 */
 .content > .modal-mask.modal-mask{position:fixed;inset:0;z-index:80}
+/* 工程配置弹窗：人员/专业/队伍标签页 */
+.pm-tabs{display:flex;gap:4px;margin:0 0 12px;border-bottom:1px solid #edf1f7}
+.pm-tab{border:0;background:none;padding:8px 14px;font:inherit;font-size:13px;color:#5b6472;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.pm-tab:hover{color:#1f4f8f}
+.pm-tab.active{color:#1f4f8f;border-bottom-color:#5f93d8;font-weight:600}
+.pm-panel[hidden]{display:none}

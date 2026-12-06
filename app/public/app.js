@@ -550,65 +550,111 @@
   window.addEventListener('resize', function () { if (!pop.hidden) place(); });
 })();
 
-/* 工程编辑弹窗：基本信息 + 人员左右穿梭。仅工程页有 #pm-mask 时启用 */
+/* 工程配置弹窗：人员 / 专业 / 队伍 三组穿梭。仅工程页有 #pm-mask 时启用 */
 (function () {
   var mask = document.getElementById('pm-mask');
   var dataEl = document.getElementById('pm-data');
   if (!mask || !dataEl) return;
   var data;
   try { data = JSON.parse(dataEl.textContent); } catch (e) { return; }
-  var byId = {};
-  (data.users || []).forEach(function (u) { byId[u.id] = u; });
-
   var form = document.getElementById('pm-form');
-  var inSel = document.getElementById('pm-in');
-  var outSel = document.getElementById('pm-out');
   var title = document.getElementById('pm-title');
-  var nIn = document.getElementById('pm-n-in');
-  var nOut = document.getElementById('pm-n-out');
   var els = form.elements;
+  var dicts = { people: data.users || [], majors: data.majors || [], teams: data.teams || [] };
+  var byId = {};
+  var groups = {};
 
-  function label(u) {
-    var extra = [u.role_name, u.team_name].filter(Boolean).join('·');
-    return u.name + (extra ? '（' + extra + '）' : '');
+  ['people', 'majors', 'teams'].forEach(function (g) {
+    byId[g] = {};
+    dicts[g].forEach(function (x) { byId[g][x.id] = x; });
+    var inSel = document.getElementById('pm-' + g + '-in');
+    var outSel = document.getElementById('pm-' + g + '-out');
+    if (!inSel || !outSel) return;
+    groups[g] = {
+      in: inSel, out: outSel,
+      nIn: document.getElementById('pm-' + g + '-n-in'),
+      nOut: document.getElementById('pm-' + g + '-n-out'),
+    };
+    [inSel, outSel].forEach(function (sel) {
+      sel.addEventListener('dblclick', function () {
+        move(g, sel === inSel ? 'out' : 'in');
+      });
+    });
+  });
+
+  function label(g, x) {
+    if (g !== 'people') return x.name;
+    var extra = [x.role_name, x.team_name].filter(Boolean).join('·');
+    return x.name + (extra ? '（' + extra + '）' : '');
   }
-  function fill(sel, ids) {
+  function fill(g, side, ids) {
+    var G = groups[g];
+    if (!G) return;
+    var sel = G[side];
     sel.innerHTML = '';
-    ids.map(function (id) { return byId[id]; })
-      .filter(Boolean)
+    ids.map(function (id) { return byId[g][id]; }).filter(Boolean)
       .sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'zh'); })
-      .forEach(function (u) {
+      .forEach(function (x) {
         var o = document.createElement('option');
-        o.value = String(u.id);
-        o.textContent = label(u);
+        o.value = String(x.id);
+        o.textContent = label(g, x);
         sel.appendChild(o);
       });
   }
   function counts() {
-    nIn.textContent = inSel.options.length;
-    nOut.textContent = outSel.options.length;
+    Object.keys(groups).forEach(function (g) {
+      var G = groups[g];
+      G.nIn.textContent = G.in.options.length;
+      G.nOut.textContent = G.out.options.length;
+    });
   }
-  function move(from, to) {
+  function move(g, dir) {
+    var G = groups[g];
+    if (!G) return;
+    var from = dir === 'in' ? G.out : G.in;
+    var to = dir === 'in' ? G.in : G.out;
     [].slice.call(from.selectedOptions).forEach(function (o) { to.appendChild(o); });
     counts();
+  }
+  function showTab(name) {
+    [].slice.call(mask.querySelectorAll('.pm-tab')).forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-tab') === name);
+    });
+    [].slice.call(mask.querySelectorAll('.pm-panel')).forEach(function (p) {
+      p.hidden = p.getAttribute('data-panel') !== name;
+    });
   }
   function open(id) {
     var p = (data.projects || []).filter(function (x) { return String(x.id) === String(id); })[0];
     if (!p) return;
-    title.textContent = '编辑工程 · ' + p.name;
+    title.textContent = (data.admin ? '编辑工程 · ' : '配置工程范围 · ') + p.name;
     els['id'].value = p.id;
-    els['code'].value = p.code || '';
-    els['name'].value = p.name || '';
-    els['sort'].value = p.sort || 0;
-    els['active'].value = String(p.active);
+    if (els['code']) els['code'].value = p.code || '';
+    if (els['name']) els['name'].value = p.name || '';
+    if (els['sort']) els['sort'].value = p.sort || 0;
+    if (els['active']) els['active'].value = String(p.active);
     var has = {};
-    (p.members || []).forEach(function (m) { has[m] = 1; });
-    fill(inSel, p.members || []);
-    fill(outSel, (data.users || []).map(function (u) { return u.id; }).filter(function (uid) { return !has[uid]; }));
+    (p.members || []).forEach(function (x) { has[x] = 1; });
+    if (groups.people) {
+      fill('people', 'in', p.members || []);
+      fill('people', 'out', dicts.people.map(function (u) { return u.id; }).filter(function (uid) { return !has[uid]; }));
+    }
+    var hasM = {};
+    (p.majors || []).forEach(function (x) { hasM[x] = 1; });
+    if (groups.majors) {
+      fill('majors', 'in', p.majors || []);
+      fill('majors', 'out', dicts.majors.map(function (m) { return m.id; }).filter(function (mid) { return !hasM[mid]; }));
+    }
+    var hasT = {};
+    (p.teams || []).forEach(function (x) { hasT[x] = 1; });
+    if (groups.teams) {
+      fill('teams', 'in', p.teams || []);
+      fill('teams', 'out', dicts.teams.map(function (t) { return t.id; }).filter(function (tid) { return !hasT[tid]; }));
+    }
     counts();
+    showTab(groups.people ? 'people' : 'majors');
     mask.hidden = false;
     document.body.style.overflow = 'hidden';
-    setTimeout(function () { inSel.focus(); }, 30);
   }
   function close() {
     mask.hidden = true;
@@ -621,21 +667,53 @@
     var ed = t.closest('[data-edit]');
     if (ed) { e.preventDefault(); open(ed.getAttribute('data-edit')); return; }
     if (t.closest('[data-close]') || t === mask) { close(); return; }
+    var tab = t.closest('.pm-tab');
+    if (tab) { showTab(tab.getAttribute('data-tab')); return; }
     var mv = t.closest('[data-move]');
-    if (mv) {
-      if (mv.getAttribute('data-move') === 'in') move(outSel, inSel);
-      else move(inSel, outSel);
-    }
-  });
-  [inSel, outSel].forEach(function (sel) {
-    sel.addEventListener('dblclick', function () {
-      move(sel, sel === inSel ? outSel : inSel);
-    });
+    if (mv) move(mv.getAttribute('data-group'), mv.getAttribute('data-move'));
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && !mask.hidden) close();
   });
   form.addEventListener('submit', function () {
-    els['members'].value = [].slice.call(inSel.options).map(function (o) { return o.value; }).join(',');
+    if (els['members']) els['members'].value = groups.people ? [].slice.call(groups.people.in.options).map(function (o) { return o.value; }).join(',') : '';
+    if (els['majors']) els['majors'].value = groups.majors ? [].slice.call(groups.majors.in.options).map(function (o) { return o.value; }).join(',') : '';
+    if (els['teams']) els['teams'].value = groups.teams ? [].slice.call(groups.teams.in.options).map(function (o) { return o.value; }).join(',') : '';
+  });
+})();
+
+/* 工程/专业/队伍下拉联动：只显示所选工程已配置的项 */
+(function () {
+  var el = document.getElementById('scope-map');
+  if (!el) return;
+  var map;
+  try { map = JSON.parse(el.textContent || '{}'); } catch (e) { return; }
+  function apply(form) {
+    var proj = form.querySelector('select[name="project"],select[name="project_id"]');
+    if (!proj) return;
+    var conf = proj.value ? map[proj.value] : null;
+    [['major', 'major_id', 'majors'], ['team', 'team_id', 'teams']].forEach(function (t) {
+      var sel = form.querySelector('select[name="' + t[0] + '"],select[name="' + t[1] + '"]');
+      if (!sel) return;
+      if (!sel.__all) {
+        sel.__all = [].slice.call(sel.options).map(function (o) { return { v: o.value, t: o.textContent }; });
+      }
+      var allowed = conf ? conf[t[2]] : null;
+      var keep = sel.value;
+      sel.innerHTML = '';
+      sel.__all.forEach(function (o) {
+        if (o.v === '' || !allowed || allowed.indexOf(Number(o.v)) >= 0) {
+          sel.appendChild(new Option(o.t, o.v));
+        }
+      });
+      var exists = [].slice.call(sel.options).some(function (o) { return o.value === keep; });
+      sel.value = exists ? keep : '';
+    });
+  }
+  [].slice.call(document.querySelectorAll('form')).forEach(function (f) {
+    var p = f.querySelector('select[name="project"],select[name="project_id"]');
+    if (!p) return;
+    apply(f);
+    p.addEventListener('change', function () { apply(f); });
   });
 })();

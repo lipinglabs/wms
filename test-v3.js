@@ -63,7 +63,7 @@ const code = async (r) => r.status;
   }
   r = await admin('/users/save', {
     method: 'POST',
-    form: { username: 'sec_test', name: '二级管理员测试', role_id: secRoleId, password: 'sec123456', active: '1', password2: '' },
+    form: { username: 'sec_test', name: '二级管理员测试', role_id: secRoleId, password: 'sec123456', active: '1', projects: '1', password2: '' },
   });
   check('创建二级管理员账号', r.status === 302, r.status);
 
@@ -83,14 +83,15 @@ const code = async (r) => r.status;
   for (const p of ['/in/new', '/in/list', '/in/items', '/req/new', '/req/list', '/out/new', '/out/list', '/ret/new', '/ret/list', '/stock']) {
     check('可访问 ' + p, (await sec(p)).status === 200);
   }
-  for (const p of ['/projects', '/majors', '/teams', '/roles', '/users']) {
+  check('二级管理员可打开工程配置页', (await sec('/projects')).status === 200);
+  for (const p of ['/majors', '/teams', '/roles', '/users']) {
     check('拒绝访问 ' + p, (await sec(p)).status === 403, (await sec(p)).status);
   }
 
-  // 项目可见性：未被分配到任何工程，仍应看到全部
+  // 项目可见性：只看到被分配的工程
   const inNew = await text(await sec('/in/new'));
   const projCount = (inNew.match(/<option value="\d+"/g) || []).length;
-  check('未分配工程也能看到工程下拉（scope.all）', projCount >= 1, projCount);
+  check('已分配工程能看到工程下拉', projCount >= 1, projCount);
 
   // ---------- 入库 → 提交 → 作废 ----------
   const paste = ['序号\t工程名称\t物料编码\t物资名称\t规格型号\t执行标准/技术要求\t单位\t数量\t需求计划编号',

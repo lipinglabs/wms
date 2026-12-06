@@ -186,8 +186,9 @@ const ROUTES = [
   { m: 'GET', p: /^\/export$/, h: R.exportXlsx, perm: 'export.xlsx' },
 
   { m: 'POST', p: /^\/base\/delete$/, h: R.deleteBase },
-  { m: 'GET', p: /^\/projects$/, h: R.projectsPage, perm: 'base.project' },
+  { m: 'GET', p: /^\/projects$/, h: R.projectsPage, perm: ['base.project', 'project.scope'] },
   { m: 'POST', p: /^\/projects\/save$/, h: R.saveProject, perm: 'base.project' },
+  { m: 'POST', p: /^\/projects\/scope$/, h: R.saveProjectScope, perm: 'project.scope' },
   { m: 'GET', p: /^\/majors$/, h: R.majorsPage, perm: 'base.major' },
   { m: 'POST', p: /^\/majors\/save$/, h: R.saveMajor, perm: 'base.major' },
   { m: 'GET', p: /^\/teams$/, h: R.teamsPage, perm: 'base.team' },

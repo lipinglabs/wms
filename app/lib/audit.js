@@ -23,6 +23,7 @@ const RULES = [
   { re: /^\/roles\/save$/, action: 'sys.role', name: '保存角色权限' },
   { re: /^\/roles\/create$/, action: 'sys.role', name: '新建角色' },
   { re: /^\/projects\/save$/, action: 'base.project', name: '保存工程' },
+  { re: /^\/projects\/scope$/, action: 'base.project.scope', name: '配置工程专业队伍' },
   { re: /^\/majors\/save$/, action: 'base.major', name: '保存专业' },
   { re: /^\/teams\/save$/, action: 'base.team', name: '保存施工队伍' },
   { re: /^\/base\/delete$/, action: 'base.delete', name: '删除基础档案' },

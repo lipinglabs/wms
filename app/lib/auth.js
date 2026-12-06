@@ -11,7 +11,7 @@ const PERM_KEYS = [
   'stock.view',
   'export.xlsx',
   'scope.all',
-  'base.project', 'base.major', 'base.team',
+  'base.project', 'base.major', 'base.team', 'project.scope',
   'sys.role', 'sys.user', 'sys.log',
   'doc.admin',
 ];
@@ -35,6 +35,7 @@ const PERM_LABELS = {
   'base.project': '工程管理',
   'base.major': '专业管理',
   'base.team': '施工队伍管理',
+  'project.scope': '配置所辖工程的专业与施工队伍',
   'sys.role': '角色与授权',
   'sys.user': '用户与项目分配',
   'sys.log': '系统日志（登录与操作记录）',
@@ -47,7 +48,7 @@ const PERM_GROUPS = [
   { title: '出库', keys: ['out.create', 'out.view', 'out.items'] },
   { title: '退料', keys: ['ret.create', 'ret.view', 'ret.items'] },
   { title: '查询与导出', keys: ['stock.view', 'export.xlsx', 'scope.all'] },
-  { title: '基础档案', keys: ['base.project', 'base.major', 'base.team'] },
+  { title: '基础档案', keys: ['base.project', 'base.major', 'base.team', 'project.scope'] },
   { title: '系统', keys: ['sys.role', 'sys.user', 'sys.log', 'doc.admin'] },
 ];
 
@@ -69,7 +70,7 @@ const ROLE_PRESETS = {
       'out.create', 'out.view', 'out.items',
       'ret.create', 'ret.view', 'ret.items',
       'stock.view', 'export.xlsx',
-      'doc.admin', 'scope.all',
+      'doc.admin', 'project.scope',
     ],
   },
 };

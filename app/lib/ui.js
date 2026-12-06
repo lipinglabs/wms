@@ -43,17 +43,17 @@ function navItems(user) {
     { href: '/ret/list', label: '退料查询', icon: '↺', perm: 'ret.view' },
     { href: '/ret/items', label: '退库明细', icon: '☰', perm: 'ret.items' },
     { href: '/stock', label: '库存', icon: '▤', perm: 'stock.view' },
-    { href: '/projects', label: '工程', icon: '◈', perm: 'base.project' },
+    { href: '/projects', label: '工程', icon: '◈', perm: ['base.project', 'project.scope'] },
     { href: '/majors', label: '专业', icon: '◇', perm: 'base.major' },
     { href: '/teams', label: '施工队伍', icon: '⛃', perm: 'base.team' },
     { href: '/roles', label: '角色权限', icon: '⚿', perm: 'sys.role' },
     { href: '/users', label: '用户', icon: '☺', perm: 'sys.user' },
     { href: '/logs', label: '日志', icon: '☷', perm: 'sys.log' },
   ];
-  return items.filter((i) => !i.perm || can(user, i.perm));
+  return items.filter((i) => !i.perm || (Array.isArray(i.perm) ? i.perm.some((p) => can(user, p)) : can(user, i.perm)));
 }
 
-function layout({ title, user, active, body, wide, topRight }) {
+function layout({ title, user, active, body, wide, topRight, scopeMap }) {
   const nav = user
     ? navItems(user)
         .map((i) => `<a class="nav-item${active === i.href ? ' active' : ''}" href="${i.href}"><span class="nav-ico">${i.icon}</span>${esc(i.label)}</a>`)
@@ -76,6 +76,7 @@ function layout({ title, user, active, body, wide, topRight }) {
   <div class="content"><div class="wm" aria-hidden="true"><span>富强　民主　文明　和谐</span><span>自由　平等　公正　法治</span><span>爱国　敬业　诚信　友善</span></div>${body}</div></main>
 </div>
 ${user ? aiWidget() : ''}
+${scopeMap ? `<script type="application/json" id="scope-map">${JSON.stringify(scopeMap).replace(/</g, '\\u003c')}</script>` : ''}
 <script>window.__UID=${user ? user.id : 0}</script>
 <script src="/app.js?v=${assetVer()}"></script>
 </body></html>`;

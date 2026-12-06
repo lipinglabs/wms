@@ -28,8 +28,8 @@ const pmData = (html) => {
   check('管理员登录', (await a('/login', { method: 'POST', form: { username: 'admin', password: 'admin888' } })).status === 302);
 
   const page1 = await text(await a('/projects'));
-  check('工程页有编辑弹窗容器', page1.includes('id="pm-mask"') && page1.includes('id="pm-in"') && page1.includes('id="pm-out"'));
-  check('弹窗含左右两个移动箭头', (page1.match(/data-move="(in|out)"/g) || []).length === 2);
+  check('工程页有配置弹窗容器', page1.includes('id="pm-mask"') && page1.includes('id="pm-people-in"') && page1.includes('id="pm-majors-in"') && page1.includes('id="pm-teams-in"'));
+  check('弹窗含三组左右移动箭头', (page1.match(/data-move="(in|out)"/g) || []).length === 6);
   check('编辑链接带 data-edit（可弹窗）', /href="\/projects\?edit=\d+" data-edit="\d+"/.test(page1));
 
   /* 造两个账号 */
