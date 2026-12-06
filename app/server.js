@@ -163,6 +163,7 @@ const ROUTES = [
   { m: 'POST', p: /^\/req\/(\d+)\/close-rest$/, h: (c, m) => R.reqCloseRest(c, Number(m[1])), perm: ['doc.admin', 'req.create'] },
   { m: 'POST', p: /^\/req\/(\d+)\/unclose$/, h: (c, m) => R.reqUnclose(c, Number(m[1])), perm: ['doc.admin', 'req.create'] },
   { m: 'GET', p: /^\/req\/(\d+)\/print$/, h: (c, m) => R.reqPrint(c, Number(m[1])), perm: 'req.print' },
+  { m: 'GET', p: /^\/req-form-preview$/, h: R.reqFormPreview, perm: 'base.project' },
 
   { m: 'GET', p: /^\/out\/new$/, h: R.outNewPage, perm: 'out.create' },
   { m: 'POST', p: /^\/out\/save$/, h: R.outSave, perm: 'out.create' },

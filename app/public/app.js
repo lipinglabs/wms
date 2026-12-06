@@ -560,6 +560,13 @@
   var form = document.getElementById('pm-form');
   var title = document.getElementById('pm-title');
   var els = form.elements;
+  var reqFormSel = els['req_form'];
+  var previewLink = document.getElementById('pm-form-preview');
+  if (reqFormSel && previewLink) {
+    var syncPreview = function () { previewLink.href = '/req-form-preview?v=' + reqFormSel.value; };
+    reqFormSel.addEventListener('change', syncPreview);
+    syncPreview();
+  }
   var dicts = { people: data.users || [], majors: data.majors || [], teams: data.teams || [] };
   var byId = {};
   var groups = {};
@@ -633,6 +640,8 @@
     if (els['name']) els['name'].value = p.name || '';
     if (els['sort']) els['sort'].value = p.sort || 0;
     if (els['active']) els['active'].value = String(p.active);
+    if (els['req_form']) els['req_form'].value = p.req_form || 'v1';
+    if (reqFormSel && previewLink) previewLink.href = '/req-form-preview?v=' + (p.req_form || 'v1');
     var has = {};
     (p.members || []).forEach(function (x) { has[x] = 1; });
     if (groups.people) {

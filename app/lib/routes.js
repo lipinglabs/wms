@@ -991,10 +991,18 @@ function reqDelete(ctx, id) {
   return ctx.flash('/req/list', `已删除领料单 ${d.doc_no}`);
 }
 
-function reqPrint(ctx, id) {
-  const d = docOr404(ctx, id);
-  if (!d) return;
-  const items = docItems(d.id);
+const REQ_FORM_SIGNS = {
+  v1: ['制单', '审核', '领料', '发料'],
+  v2: ['制单', '审核', '领料', '发料', '油建技术', '油建材料'],
+};
+const reqFormVersion = (pid) => {
+  const p = pid ? one('SELECT req_form FROM projects WHERE id=?', pid) : null;
+  return p && REQ_FORM_SIGNS[p.req_form] ? p.req_form : 'v1';
+};
+
+function reqFormHtml(d, items, form, opt = {}) {
+  const signs = REQ_FORM_SIGNS[form] || REQ_FORM_SIGNS.v1;
+  const blanks = Math.max(0, 8 - items.length);
   const pdfJson = JSON.stringify({
     filename: `${d.doc_no}-领料申请单.pdf`,
     title: `${d.project_name || ''}领料申请单`,
@@ -1011,9 +1019,9 @@ function reqPrint(ctx, id) {
       ['单位', 0.08, 'center'], ['数量', 0.10, 'right'], ['实发数量', 0.11, 'right'], ['备注', 0.12, 'left'],
     ],
     rows: items.map((it, n) => [String(n + 1), it.name || '', it.spec || '', it.unit || '', fmt(it.qty), '', '']),
-    blanks: Math.max(0, 8 - items.length),
+    blanks,
     remark: d.remark || '',
-    signs: ['制单', '审核', '领料', '发料'],
+    signs,
   }).replace(/</g, '\\u003c');
   const rows = items
     .map(
@@ -1021,9 +1029,10 @@ function reqPrint(ctx, id) {
       <td class="r">${fmt(i2.qty)}</td><td></td><td></td></tr>`
     )
     .join('');
-  const blank = Array.from({ length: Math.max(0, 8 - items.length) })
+  const blank = Array.from({ length: blanks })
     .map(() => '<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>')
     .join('');
+  const signHtml = signs.map((s) => `<div>${U.esc(s)}：<span></span></div>`).join('');
   const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>${U.esc(d.doc_no)} 领料申请单</title>
 <style>
   @page{size:A4 portrait;margin:18mm 14mm}
@@ -1035,15 +1044,15 @@ function reqPrint(ctx, id) {
   th,td{border:1px solid #000;padding:4px 5px;font-size:12px}
   th{background:#f2f2f2;font-weight:600}
   .r{text-align:right}
-  .sign{display:flex;justify-content:space-between;margin-top:26px;font-size:13px}
-  .sign div{width:23%}
-  .sign span{display:inline-block;border-bottom:1px solid #000;width:110px}
+  .sign{display:flex;gap:14px;margin-top:26px;font-size:13px}
+  .sign div{flex:1;display:flex;align-items:flex-end;gap:2px;white-space:nowrap}
+  .sign span{flex:1;border-bottom:1px solid #000;height:14px}
   .tb{margin:0 0 10px;font-size:12px;color:#555}
   @media print{.tb{display:none}}
 </style></head><body>
 <div class="tb">
   <button type="button" class="pdf-btn" onclick="wmsExportPdf()">导出 PDF</button>
-  <span>有打印机可按 Ctrl+P 直接打印；没有打印机就点「导出 PDF」存成文件。此提示不会打印在纸上。</span>
+  <span>${opt.preview ? '这是格式预览，不会产生正式单据。' : ''}有打印机可按 Ctrl+P 直接打印；没有打印机就点「导出 PDF」存成文件。此提示不会打印在纸上。</span>
 </div>
 <h1>${U.esc(d.project_name || '')} 领料申请单</h1>
 <div class="sub">制单编号：${U.esc(d.doc_no)}</div>
@@ -1059,11 +1068,37 @@ function reqPrint(ctx, id) {
   <tbody>${rows}${blank}</tbody>
 </table>
 ${d.remark ? `<div style="margin-top:8px;font-size:12.5px">备注：${U.esc(d.remark)}</div>` : ''}
-<div class="sign"><div>制单：<span></span></div><div>审核：<span></span></div><div>领料：<span></span></div><div>发料：<span></span></div></div>
+<div class="sign">${signHtml}</div>
 <script type="application/json" id="pdf-data">${pdfJson}</script>
 <script src="/printpdf.js"></script>
 </body></html>`;
-  return ctx.html(html);
+  return html;
+}
+
+function reqPrint(ctx, id) {
+  const d = docOr404(ctx, id);
+  if (!d) return;
+  return ctx.html(reqFormHtml(d, docItems(d.id), reqFormVersion(d.project_id)));
+}
+
+/* 领料单格式预览：管理员在工程配置里勾选前可先看效果 */
+function reqFormPreview(ctx) {
+  const form = REQ_FORM_SIGNS[q1(ctx.query.v)] ? q1(ctx.query.v) : 'v1';
+  const d = {
+    doc_no: 'LL-P000-20261206-001',
+    project_name: '示范工程',
+    team_name: '管道一班',
+    doc_date: today(),
+    major_name: '结构',
+    maker: '张三',
+    remark: '此为格式预览，内容为示例。',
+  };
+  const items = [
+    { name: '无缝钢管', spec: 'Φ114×6 20#', unit: '米', qty: 12 },
+    { name: '等径三通', spec: 'DN100 SCH40', unit: '个', qty: 4 },
+    { name: '焊条', spec: 'J422 Φ3.2', unit: '公斤', qty: 20 },
+  ];
+  return ctx.html(reqFormHtml(d, items, form, { preview: true }));
 }
 
 function reqList(ctx) {
@@ -2302,6 +2337,7 @@ function projectsPage(ctx) {
     teams: teamDict.map((t) => ({ id: t.id, name: t.name })),
     projects: rows.map((p) => ({
       id: p.id, code: p.code || '', name: p.name, sort: p.sort || 0, active: p.active,
+      req_form: p.req_form || 'v1',
       members: memberships[p.id] || [],
       majors: pmMajors[p.id] || [],
       teams: pmTeams[p.id] || [],
@@ -2335,13 +2371,14 @@ function projectsPage(ctx) {
       ${U.field('工程名称', U.input('name', edit && edit.name, { required: true, placeholder: '导入模板里的工程名称必须与此一致' }), { req: 1 })}
       ${U.field('排序', U.input('sort', edit ? edit.sort : 0, { type: 'number' }))}
       ${U.field('状态', U.select('active', [{ value: 1, label: '在建' }, { value: 0, label: '已完工' }], edit ? edit.active : 1))}
+      ${U.field('领料单格式', U.select('req_form', [{ value: 'v1', label: '版本1' }, { value: 'v2', label: '版本2' }], (edit && edit.req_form) || 'v1'))}
       <div class="form-actions full"><button class="btn primary">保存</button>${edit ? '<a class="btn" href="/projects">取消</a>' : ''}</div>
     </form>
   </section>` : ''}
   <section class="panel"><h2>工程列表</h2>
     ${U.table(
       isAdmin
-        ? [{ label: '工程名称' }, { label: '编号' }, { label: '排序', align: 'r' }, { label: '状态' }, { label: '库存条目', align: 'r' }, { label: '成员', align: 'r' }, { label: '专业', align: 'r' }, { label: '队伍', align: 'r' }, { label: '' }]
+        ? [{ label: '工程名称' }, { label: '编号' }, { label: '排序', align: 'r' }, { label: '状态' }, { label: '领料单' }, { label: '库存条目', align: 'r' }, { label: '成员', align: 'r' }, { label: '专业', align: 'r' }, { label: '队伍', align: 'r' }, { label: '' }]
         : [{ label: '工程名称' }, { label: '编号' }, { label: '状态' }, { label: '专业', align: 'r' }, { label: '队伍', align: 'r' }, { label: '' }],
       rows.map((p) => {
         const mCount = String(pmMajors[p.id] ? pmMajors[p.id].length : 0);
@@ -2350,6 +2387,7 @@ function projectsPage(ctx) {
           ? [
               U.esc(p.name), U.esc(p.code || ''), String(p.sort || 0),
               p.active ? '<span class="badge ok">在建</span>' : '<span class="badge">完工</span>',
+              p.req_form === 'v2' ? '<span class="badge">版本2</span>' : '版本1',
               String(one('SELECT COUNT(*) n FROM stock_items WHERE project_id=? AND active=1', p.id).n),
               String(one('SELECT COUNT(*) n FROM project_members WHERE project_id=?', p.id).n),
               mCount, tCount,
@@ -2380,6 +2418,7 @@ function projectsPage(ctx) {
             ${U.field('工程名称', U.input('name', '', { required: true }), { req: 1 })}
             ${U.field('排序', U.input('sort', 0, { type: 'number' }))}
             ${U.field('状态', U.select('active', [{ value: 1, label: '在建' }, { value: 0, label: '已完工' }], 1))}
+            ${U.field('领料单格式', `<span style="display:flex;gap:8px;align-items:center">${U.select('req_form', [{ value: 'v1', label: '版本1' }, { value: 'v2', label: '版本2' }], 'v1')}<a class="mini" id="pm-form-preview" href="/req-form-preview?v=v1" target="_blank">预览</a></span>`)}
           </div>` : ''}
           <div class="pm-tabs">
             ${isAdmin ? '<button type="button" class="pm-tab active" data-tab="people">人员</button>' : ''}
@@ -2436,12 +2475,13 @@ function saveProject(ctx) {
   const b = ctx.body;
   const name = String(b.name || '').trim();
   if (!name) return err(ctx, '工程名称必填', '/projects');
-  const vals = [String(b.code || '').trim() || null, name, Number(b.sort || 0), b.active === '0' ? 0 : 1];
+  const reqForm = String(b.req_form || 'v1') === 'v2' ? 'v2' : 'v1';
+  const vals = [String(b.code || '').trim() || null, name, Number(b.sort || 0), b.active === '0' ? 0 : 1, reqForm];
   let pid = Number(b.id || 0);
   try {
-    if (b.id) run('UPDATE projects SET code=?, name=?, sort=?, active=? WHERE id=?', ...vals, Number(b.id));
+    if (b.id) run('UPDATE projects SET code=?, name=?, sort=?, active=?, req_form=? WHERE id=?', ...vals, Number(b.id));
     else {
-      const r = run('INSERT INTO projects(code,name,sort,active) VALUES(?,?,?,?)', ...vals);
+      const r = run('INSERT INTO projects(code,name,sort,active,req_form) VALUES(?,?,?,?,?)', ...vals);
       pid = Number(r.lastInsertRowid);
     }
   } catch {
@@ -2988,7 +3028,7 @@ function savePassword(ctx) {
 module.exports = {
   loginPage, handleLogin, dashboard,
   inNewPage, inCreate, inDetail, inSubmit, inVoid, inList, inItemsPage, inTemplate,
-  reqNewPage, reqSave, reqDetail, reqSubmit, reqWithdraw, reqDelete, reqPrint, reqList, reqItemsPage,
+  reqNewPage, reqSave, reqDetail, reqSubmit, reqWithdraw, reqDelete, reqPrint, reqFormPreview, reqList, reqItemsPage,
   reqCloseLine, reqCloseRest, reqUnclose,
   outNewPage, outPickPage, outSave, outList, outItemsPage, outVoid,
   retNewPage, retPickPage, retSave, retList, retItemsPage,

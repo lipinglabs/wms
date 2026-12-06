@@ -437,8 +437,10 @@ function fallbackAnswer(r) {
   }
 }
 
-function buildQuery(r, q) {
+function buildQuery(r, q, user) {
   const parts = [];
+  const mine = user ? projectScope(user) : [];
+  if (mine.length) parts.push('【可查询工程】只能回答这些工程：' + mine.map((p) => p.name).join('、') + '。涉及其他工程一律拒绝。');
   if (r.docs && r.docs.length) {
     parts.push('【系统资料】\n' + r.docs.map((d, i) => `${i + 1}. ${d.t}：${d.a}`).join('\n'));
   }
@@ -486,9 +488,27 @@ async function callDify(query, userName) {
   }
 }
 
+/* 只回答自己参与的工程：问题点名了不属于自己的工程时直接拒绝 */
+function scopeGate(user, text) {
+  const mine = projectScope(user);
+  const ids = new Set(mine.map((p) => p.id));
+  const allP = all('SELECT id, name FROM projects WHERE active = 1');
+  const named = allP.filter((p) => p.name && p.name.length >= 2 && text.includes(p.name));
+  const outside = named.filter((p) => !ids.has(p.id));
+  if (outside.length) {
+    return `你不在「${outside.map((p) => p.name).join('、')}」工程，无权查询该工程的收发存数据。你只能查询自己参与的工程${mine.length ? '：' + mine.map((p) => p.name).join('、') : '（当前没有被分配工程）'}。`;
+  }
+  return null;
+}
+
 async function ask(user, question, sid, page) {
   const t0 = Date.now();
   if (sid && !rateOk(sid)) return { ok: false, msg: '提问太频繁，请稍后再试' };
+  const denied = scopeGate(user, question);
+  if (denied) return { ok: true, answer: denied, kind: 'denied', ms: Date.now() - t0 };
+  if (!projectScope(user).length) {
+    return { ok: true, answer: '你当前没有被分配到任何工程，无法查询收发存数据。请联系管理员分配工程后再问。', kind: 'denied', ms: Date.now() - t0 };
+  }
   /* 上一轮列过"匹配到 N 条"，这一句回个序号就直接答那一条 */
   const chosen = sid ? resolveChoice(sid, question) : null;
   const r = chosen ? answerOne(user, chosen) : route(user, question, page);
@@ -500,7 +520,7 @@ async function ask(user, question, sid, page) {
   if (r.kind === 'offtopic') return { ok: true, answer: REFUSE, kind: 'offtopic', ms: Date.now() - t0 };
   if (r.kind === 'unknown') return { ok: true, answer: REFUSE, kind: 'unknown', ms: Date.now() - t0 };
 
-  let query = buildQuery(r, question);
+  let query = buildQuery(r, question, user);
   const hist = sid ? HISTORY.get(sid) || [] : [];
   if (hist.length) {
     const ctxText = hist.slice(-2).map((h) => `问：${h.q}\n答：${String(h.a).slice(0, 200)}`).join('\n');

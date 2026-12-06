@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS users(
 
 CREATE TABLE IF NOT EXISTS projects(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  code TEXT, name TEXT UNIQUE, sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1
+  code TEXT, name TEXT UNIQUE, sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1,
+  req_form TEXT DEFAULT 'v1'
 );
 CREATE TABLE IF NOT EXISTS majors(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -251,6 +252,12 @@ function migrateUserWeather() {
   if (!cols.includes('wx_label')) run('ALTER TABLE users ADD COLUMN wx_label TEXT');
 }
 
+/* 一次性：工程增加「领料单格式」字段（默认版本1） */
+function migrateProjectReqForm() {
+  const cols = all("SELECT name FROM pragma_table_info('projects')").map((c) => c.name);
+  if (!cols.includes('req_form')) run("ALTER TABLE projects ADD COLUMN req_form TEXT DEFAULT 'v1'");
+}
+
 /* 一次性：现有工程默认拥有当前全部专业/队伍，保持升级前可用范围；之后由管理员裁剪 */
 function migrateProjectScope() {
   if (one("SELECT v FROM meta WHERE k = 'project_scope_seed'")) return;
@@ -291,6 +298,7 @@ function migrate() {
   migrateOutRetItemsPerm();
   migrateSessionMeta();
   migrateUserWeather();
+  migrateProjectReqForm();
 
   // 首次升级：给出 5 个常见专业作为起点（只做一次，可自行改删）
   if (!one("SELECT v FROM meta WHERE k = 'seed_majors'")) {

@@ -136,14 +136,16 @@
     // 签字栏（仅末页）
     if (opt.page === opt.pages - 1) {
       var sy = H - 200;
-      var sw = (W - M * 2) / 4;
-      ctx.font = '36px "Microsoft YaHei",sans-serif';
+      var signs = data.signs || [];
+      var n = signs.length || 4;
+      var sw = (W - M * 2) / n;
+      ctx.font = (n > 4 ? 32 : 36) + 'px "Microsoft YaHei",sans-serif';
       ctx.textAlign = 'left';
-      (data.signs || []).forEach(function (s, i) {
+      signs.forEach(function (s, i) {
         var x = M + i * sw;
         ctx.fillText(s + '：', x, sy);
         var lw = ctx.measureText(s + '：').width;
-        ctx.fillRect(x + lw, sy + 6, Math.min(150, sw - lw - 30), 2);
+        ctx.fillRect(x + lw, sy + 6, Math.max(16, Math.min(150, sw - lw - 24)), 2);
       });
     }
 
