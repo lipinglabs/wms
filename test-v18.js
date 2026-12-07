@@ -31,6 +31,9 @@ const optsOf = (html, name) => {
   const a = client();
   check('管理员登录', (await a('/login', { method: 'POST', form: { username: 'admin', password: 'admin888' } })).status === 302);
   const tag = Date.now().toString(36).slice(-4);
+  const projHtml0 = await text(await a('/projects'));
+  check('三组都有全选按钮', (projHtml0.match(/data-scope-action="all"/g) || []).length === 3);
+  check('三组都有全清按钮', (projHtml0.match(/data-scope-action="none"/g) || []).length === 3);
 
   /* 先造一个专业、一个队伍（应自动加入现有工程） */
   const majorName = '范围专业' + tag;
@@ -109,6 +112,8 @@ const optsOf = (html, name) => {
   const secProjects = await text(await sec('/projects'));
   check('只看到所辖工程 A', secProjects.includes(nameA) && !secProjects.includes(nameB));
   check('看不到新增工程入口', !secProjects.includes('新增工程'));
+  check('二级管理员有专业/队伍全选', (secProjects.match(/data-scope-action="all"/g) || []).length === 2);
+  check('二级管理员有专业/队伍全清', (secProjects.match(/data-scope-action="none"/g) || []).length === 2);
   const secInNew = await text(await sec('/in/new'));
   check('新建页只出现所辖工程', optsOf(secInNew, 'project_id').join(',') === String(A.id), optsOf(secInNew, 'project_id').join(','));
   const badScope = await sec('/projects/scope', { method: 'POST', form: { id: String(B.id), majors: '', teams: '' } });

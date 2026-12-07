@@ -2348,7 +2348,7 @@ function projectsPage(ctx) {
     <div class="pm-panel" data-panel="${group}" hidden>
       <div class="pm-cols">
         <div class="pm-col">
-          <div class="pm-col-h"><span>${leftTitle}</span><span><i id="pm-${group}-n-in">0</i></span></div>
+          <div class="pm-col-h"><span>${leftTitle}</span><span><i id="pm-${group}-n-in">0</i> <button type="button" class="mini" data-scope-action="none" data-group="${group}">全清</button></span></div>
           <select id="pm-${group}-in" multiple size="12" aria-label="${leftTitle}"></select>
         </div>
         <div class="pm-arrows">
@@ -2356,7 +2356,7 @@ function projectsPage(ctx) {
           <button type="button" class="pm-arrow" data-move="out" data-group="${group}" title="移出工程">→</button>
         </div>
         <div class="pm-col">
-          <div class="pm-col-h"><span>${rightTitle}</span><span><i id="pm-${group}-n-out">0</i></span></div>
+          <div class="pm-col-h"><span>${rightTitle}</span><span><i id="pm-${group}-n-out">0</i> <button type="button" class="mini" data-scope-action="all" data-group="${group}">全选</button></span></div>
           <select id="pm-${group}-out" multiple size="12" aria-label="${rightTitle}"></select>
         </div>
       </div>
@@ -2428,7 +2428,7 @@ function projectsPage(ctx) {
           ${isAdmin ? `<div class="pm-panel" data-panel="people">
             <div class="pm-cols">
               <div class="pm-col">
-                <div class="pm-col-h"><span>本工程人员</span><span><i id="pm-people-n-in">0</i> 人</span></div>
+                <div class="pm-col-h"><span>本工程人员</span><span><i id="pm-people-n-in">0</i> 人 <button type="button" class="mini" data-scope-action="none" data-group="people">全清</button></span></div>
                 <select id="pm-people-in" multiple size="12" aria-label="本工程人员"></select>
               </div>
               <div class="pm-arrows">
@@ -2436,7 +2436,7 @@ function projectsPage(ctx) {
                 <button type="button" class="pm-arrow" data-move="out" data-group="people" title="移出工程">→</button>
               </div>
               <div class="pm-col">
-                <div class="pm-col-h"><span>未加入人员</span><span><i id="pm-people-n-out">0</i> 人</span></div>
+                <div class="pm-col-h"><span>未加入人员</span><span><i id="pm-people-n-out">0</i> 人 <button type="button" class="mini" data-scope-action="all" data-group="people">全选</button></span></div>
                 <select id="pm-people-out" multiple size="12" aria-label="未加入人员"></select>
               </div>
             </div>

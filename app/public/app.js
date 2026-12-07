@@ -623,6 +623,14 @@
     [].slice.call(from.selectedOptions).forEach(function (o) { to.appendChild(o); });
     counts();
   }
+  function moveAll(g, dir) {
+    var G = groups[g];
+    if (!G) return;
+    var from = dir === 'in' ? G.out : G.in;
+    var to = dir === 'in' ? G.in : G.out;
+    [].slice.call(from.options).forEach(function (o) { to.appendChild(o); });
+    counts();
+  }
   function showTab(name) {
     [].slice.call(mask.querySelectorAll('.pm-tab')).forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-tab') === name);
@@ -678,6 +686,12 @@
     if (t.closest('[data-close]') || t === mask) { close(); return; }
     var tab = t.closest('.pm-tab');
     if (tab) { showTab(tab.getAttribute('data-tab')); return; }
+    var act = t.closest('[data-scope-action]');
+    if (act) {
+      var g2 = act.getAttribute('data-group');
+      moveAll(g2, act.getAttribute('data-scope-action') === 'all' ? 'in' : 'out');
+      return;
+    }
     var mv = t.closest('[data-move]');
     if (mv) move(mv.getAttribute('data-group'), mv.getAttribute('data-move'));
   });
