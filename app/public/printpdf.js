@@ -214,8 +214,8 @@
     if (btn) { btn.disabled = true; btn.textContent = '正在生成…'; }
     try {
       var DPI = 200;
-      var W = Math.round(210 / 25.4 * DPI);   // 1654
-      var H = Math.round(297 / 25.4 * DPI);   // 2339
+      var W = Math.round(297 / 25.4 * DPI);   // 2339（A4 横版）
+      var H = Math.round(210 / 25.4 * DPI);   // 1654（A4 横版）
       var M = 120;
       var headH = 58, rowH = 56;
       var metaRows = Math.ceil((data.meta || []).length / 3);
@@ -237,7 +237,7 @@
         var ctx = cv.getContext('2d');
         drawPage(ctx, W, H, data, chunks[pi], { page: pi, pages: chunks.length });
         var url = cv.toDataURL('image/jpeg', 0.92);
-        pageImgs.push({ bytes: b64ToBytes(url.split(',')[1]), w: 595.28, h: 841.89, px: W, pxh: H });
+        pageImgs.push({ bytes: b64ToBytes(url.split(',')[1]), w: 841.89, h: 595.28, px: W, pxh: H });
       }
       var blob = buildPdf(pageImgs);
       var a = document.createElement('a');

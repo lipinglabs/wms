@@ -1035,7 +1035,7 @@ function reqFormHtml(d, items, form, opt = {}) {
   const signHtml = signs.map((s) => `<div>${U.esc(s)}：<span></span></div>`).join('');
   const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>${U.esc(d.doc_no)} 领料申请单</title>
 <style>
-  @page{size:A4 portrait;margin:18mm 14mm}
+  @page{size:A4 landscape;margin:14mm 12mm}
   body{font:13px/1.6 "Microsoft YaHei",SimSun,sans-serif;color:#000;margin:0}
   h1{text-align:center;font-size:20px;letter-spacing:2px;margin:0 0 4px}
   .sub{text-align:center;font-size:12px;color:#333;margin-bottom:10px}
@@ -1044,9 +1044,9 @@ function reqFormHtml(d, items, form, opt = {}) {
   th,td{border:1px solid #000;padding:4px 5px;font-size:12px}
   th{background:#f2f2f2;font-weight:600}
   .r{text-align:right}
-  .sign{display:flex;gap:14px;margin-top:26px;font-size:13px}
-  .sign div{flex:1;display:flex;align-items:flex-end;gap:2px;white-space:nowrap}
-  .sign span{flex:1;border-bottom:1px solid #000;height:14px}
+  .sign{display:flex;flex-wrap:wrap;gap:12px 14px;margin-top:26px;font-size:13px}
+  .sign div{flex:1 1 120px;min-width:120px;display:flex;align-items:flex-end;gap:2px;white-space:nowrap}
+  .sign span{flex:1;min-width:36px;border-bottom:1px solid #000;height:14px}
   .tb{margin:0 0 10px;font-size:12px;color:#555}
   @media print{.tb{display:none}}
 </style></head><body>

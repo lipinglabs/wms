@@ -67,6 +67,7 @@ const signCount = (html) => (html.match(/：<span><\/span><\/div>/g) || []).leng
   const print2 = await text(await a(`/req/${reqId}/print`));
   check('版本2 为 6 个签字栏', signCount(print2) === 6, signCount(print2));
   check('版本2 含油建技术/材料', print2.includes('油建技术：') && print2.includes('油建材料：'));
+  check('打印页面为 A4 横版', print2.includes('size:A4 landscape'));
 
   /* 预览 */
   const pv2 = await text(await a('/req-form-preview?v=v2'));
