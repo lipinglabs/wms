@@ -4,7 +4,7 @@ const { all, one, run, now, today, STATUS, projectScope, nextDocNo, STOCK_SQL } 
 const { can, PERM_KEYS, PERM_LABELS, PERM_GROUPS, hashPassword, verifyPassword, createSession, setSessionGeo } = require('./auth');
 const geo = require('./geo');
 const U = require('./ui');
-const { parseImport, TEMPLATE_HEADER } = require('./sheet');
+const { parseImport, parseXlsx, TEMPLATE_HEADER } = require('./sheet');
 const { buildXlsx } = require('./xlsx');
 const idem = require('./idem');
 const audit = require('./audit');
@@ -704,7 +704,16 @@ function reqNewPage(ctx) {
       ${teamSelect('team', tid, { projectId: pid })}
       ${majorSelect('major', mid, { projectId: pid })}
       <button class="btn">列出该工程现存物资</button>
+      ${ready ? `<a class="btn ghost" id="plan-export" href="/req/export-plan?project=${pid}&team=${tid}&major=${mid}" title="用于一键导入领料申请">导出EXCEL</a>
+      <label class="btn ghost" for="plan-file">一键导入申请</label>` : ''}
     </form>
+    ${ready ? `<form id="plan-import" method="post" action="/req/import-plan" enctype="multipart/form-data">
+      <input type="hidden" name="project_id" value="${pid}">
+      <input type="hidden" name="team_id" value="${tid}">
+      <input type="hidden" name="major_id" value="${mid}">
+      <input type="hidden" name="_ft" value="${idem.issue()}">
+      <input type="file" name="file" id="plan-file" accept=".xlsx" class="vis-hidden" onchange="if(this.files.length)this.form.submit()">
+    </form>` : ''}
     <p class="muted">同一张领料单只能领一个专业的物资；「可申请」= 结存 − 其他已提交未出库领料单的占用量，防止超领。</p>
   </section>
   ${
@@ -744,8 +753,42 @@ function reqNewPage(ctx) {
       </div>
     </form></section>`
       : '<section class="panel"><p class="muted">请先选择工程、施工队伍和专业。</p></section>'
-  }`;
+  }
+  <script>
+  (function () {
+    var kw = document.getElementById('kw'), ex = document.getElementById('plan-export');
+    if (!kw || !ex) return;
+    function sync() {
+      var u = new URL(ex.getAttribute('href'), location.origin);
+      var v = kw.value.trim();
+      if (v) u.searchParams.set('q', v); else u.searchParams.delete('q');
+      ex.setAttribute('href', u.pathname + u.search);
+    }
+    kw.addEventListener('input', sync);
+    sync();
+  })();
+  </script>`;
   return page(ctx, '领用登记', '/req/new', body);
+}
+
+
+/* 生成一张保存状态的领料单：reqSave 与 Excel 导入共用 */
+function createReqDoc(ctx, pid, tid, mid, lines, remark) {
+  const docNo = nextDocNo('REQ', pid);
+  const r = run(
+    `INSERT INTO docs(doc_no,type,doc_date,project_id,major_id,team_id,status,remark,created_by,created_at)
+     VALUES(?,?,?,?,?,?, 'draft',?,?,?)`,
+    docNo, 'REQ', today(), pid, mid, tid, String(remark || ''), ctx.user.id, now()
+  );
+  const docId = Number(r.lastInsertRowid);
+  lines.forEach((l, i) => {
+    run(
+      `INSERT INTO doc_items(doc_id,seq,stock_item_id,plan_no,material_code,name,spec,tech_req,unit,qty)
+       VALUES(?,?,?,?,?,?,?,?,?,?)`,
+      docId, i + 1, l.item.id, l.item.plan_no || '', l.item.material_code || '', l.item.name, l.item.spec || '', l.item.tech_req || '', l.item.unit, l.qty
+    );
+  });
+  return { docId, docNo };
 }
 
 function reqSave(ctx) {
@@ -788,22 +831,160 @@ function reqSave(ctx) {
   const tk = idem.claim(b._ft);
   if (!tk.fresh) return ctx.flash(tk.doc_id ? '/req/' + tk.doc_id : '/req/list', '这份表单刚才已提交过，未重复生成领料单');
 
-  const docNo = nextDocNo('REQ', pid);
-  const r = run(
-    `INSERT INTO docs(doc_no,type,doc_date,project_id,major_id,team_id,status,remark,created_by,created_at)
-     VALUES(?,?,?,?,?,?,'draft',?,?,?)`,
-    docNo, 'REQ', today(), pid, mid, tid, String(b.remark || ''), ctx.user.id, now()
-  );
-  const docId = Number(r.lastInsertRowid);
-  lines.forEach((l, i) => {
-    run(
-      `INSERT INTO doc_items(doc_id,seq,stock_item_id,plan_no,material_code,name,spec,tech_req,unit,qty)
-       VALUES(?,?,?,?,?,?,?,?,?,?)`,
-      docId, i + 1, l.item.id, l.item.plan_no || '', l.item.material_code || '', l.item.name, l.item.spec || '', l.item.tech_req || '', l.item.unit, l.qty
-    );
-  });
+  const { docId, docNo } = createReqDoc(ctx, pid, tid, mid, lines, b.remark);
   idem.bind(b._ft, docId);
   return ctx.flash('/req/' + docId, `已生成领料申请单 ${docNo}，提交后可打印`);
+}
+
+
+/* 领料申请 Excel：仅最后一列「本次领用」可编辑，其余锁定；可筛选、排序、调行高列宽 */
+function reqPlanExport(ctx) {
+  const pid = Number(q1(ctx.query.project) || 0);
+  const tid = Number(q1(ctx.query.team) || 0);
+  const mid = Number(q1(ctx.query.major) || 0);
+  const q = String(q1(ctx.query.q) || '').trim();
+  const back = `/req/new?project=${pid}&team=${tid}&major=${mid}`;
+  if (!pid || !tid || !mid) return err(ctx, '请先选择工程、施工队伍和专业', '/req/new');
+  if (!projectsOf(ctx).some((p) => p.id === pid)) return err(ctx, '该工程不在你的权限范围', back);
+  if (!majorAllowed(pid, mid) || !teamAllowed(pid, tid)) return err(ctx, '该工程未配置此专业或队伍', back);
+  const project = one('SELECT * FROM projects WHERE id=?', pid);
+  const major = one('SELECT * FROM majors WHERE id=?', mid);
+
+  let rows = stockRows(['si.project_id = ?', 'si.major_id = ?'], [pid, mid], { positive: true }).map((r2) => {
+    const pend = Number(pendingOf(r2.id, 0));
+    return { ...r2, pend, avail: Math.max(0, Number(r2.balance) - pend) };
+  });
+  if (q) {
+    const t = q.toLowerCase();
+    rows = rows.filter((r2) =>
+      [r2.name, r2.spec, r2.plan_no, r2.material_code].some((v) => String(v || '').toLowerCase().includes(t))
+    );
+  }
+  const columns = [
+    { key: 'plan_no', label: '需求计划编号', width: 20 },
+    { key: 'name', label: '物资名称', width: 26 },
+    { key: 'spec', label: '规格型号', width: 30 },
+    { key: 'unit', label: '单位', width: 8 },
+    { key: 'arrival_date', label: '到货日期', width: 12 },
+    { key: 'in_qty', label: '到货数量', width: 10, type: 'number' },
+    { key: 'balance', label: '结存', width: 10, type: 'number' },
+    { key: 'pend', label: '已申请待出库', width: 14, type: 'number' },
+    { key: 'avail', label: '可申请', width: 10, type: 'number' },
+    { key: 'req_qty', label: '本次领用', width: 12, type: 'number' },
+  ];
+  const buf = buildXlsx({
+    sheetName: '领料申请',
+    columns,
+    rows,
+    protectSheet: true,
+    unlockedCols: [10],
+    freezeHeader: true,
+    validations: [
+      {
+        sqref: `J2:J${Math.max(2, rows.length + 1)}`,
+        formula: 'AND(J2>=0,J2<=I2)',
+        title: '数量超限',
+        message: '本次领用必须是数字，且不能大于「可申请」',
+      },
+    ],
+  });
+  const fname = `领料申请-${project ? project.name : ''}-${major ? major.name : ''}-${today()}.xlsx`.replace(/[\\/:*?"<>|]/g, '_');
+  ctx.res.writeHead(200, {
+    'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'Content-Disposition': `attachment; filename="req-plan.xlsx"; filename*=UTF-8''${encodeURIComponent(fname)}`,
+    'Content-Length': buf.length,
+    'Cache-Control': 'no-store',
+  });
+  ctx.res.end(buf);
+}
+
+/* 一键导入申请：读回上一步的 Excel，按「本次领用」生成保存状态的领料单 */
+function reqImportPlan(ctx) {
+  const b = ctx.body;
+  const pid = Number(b.project_id || 0);
+  const tid = Number(b.team_id || 0);
+  const mid = Number(b.major_id || 0);
+  const back = `/req/new?project=${pid}&team=${tid}&major=${mid}`;
+  if (!pid || !tid || !mid) return err(ctx, '请先选择工程、施工队伍和专业', '/req/new');
+  if (!projectsOf(ctx).some((p) => p.id === pid)) return err(ctx, '该工程不在你的权限范围', back);
+  if (!majorAllowed(pid, mid)) return err(ctx, '该工程未配置此专业，请先在工程配置中分配', back);
+  if (!teamAllowed(pid, tid)) return err(ctx, '该工程未配置此施工队伍，请先在工程配置中分配', back);
+  const file = b.__file;
+  if (!file || !file.buffer || !file.buffer.length) return err(ctx, '请选择导出的 Excel 文件', back);
+
+  let rows;
+  try {
+    rows = parseXlsx(file.buffer);
+  } catch (e) {
+    return err(ctx, '无法读取这个 Excel：' + (e.message || e), back);
+  }
+  if (!rows.length) return err(ctx, 'Excel 是空的', back);
+  const header = rows[0].map((h) => String(h || '').replace(/\s/g, ''));
+  const idxOf = (...names) => header.findIndex((h) => names.some((n) => h.includes(n)));
+  const ci = {
+    plan: idxOf('需求计划编号', '计划编号'),
+    name: idxOf('物资名称', '物料名称'),
+    spec: idxOf('规格型号', '规格'),
+    unit: idxOf('单位'),
+    qty: idxOf('本次领用'),
+    avail: idxOf('可申请'),
+  };
+  if (ci.qty < 0) return err(ctx, '表头缺少「本次领用」列，请使用系统导出的 Excel', back);
+  if (ci.name < 0 || ci.unit < 0) return err(ctx, '表头与系统导出的 Excel 不一致', back);
+
+  const items = all('SELECT * FROM stock_items WHERE project_id=? AND major_id=? AND active=1', pid, mid);
+  const keyOf = (plan, name, spec, unit) => [String(plan || ''), String(name || ''), String(spec || ''), String(unit || '')].join('\u0001');
+  const byKey = new Map();
+  const dupKey = new Set();
+  for (const it of items) {
+    const k = keyOf(it.plan_no, it.name, it.spec || '', it.unit);
+    if (byKey.has(k)) dupKey.add(k);
+    byKey.set(k, it);
+  }
+
+  const lines = [];
+  const problems = [];
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const qtyRaw = String(r[ci.qty] == null ? '' : r[ci.qty]).replace(/,/g, '').trim();
+    if (qtyRaw === '') continue;
+    const qty = Math.round(Number(qtyRaw) * 1000) / 1000;
+    const plan = String(r[ci.plan] == null ? '' : r[ci.plan]).trim();
+    const name = String(r[ci.name] == null ? '' : r[ci.name]).trim();
+    const spec = ci.spec >= 0 ? String(r[ci.spec] == null ? '' : r[ci.spec]).trim() : '';
+    const unit = String(r[ci.unit] == null ? '' : r[ci.unit]).trim();
+    if (!Number.isFinite(qty) || qty <= 0) {
+      problems.push(`第 ${i + 1} 行：本次领用必须是大于 0 的数字`);
+      continue;
+    }
+    const k = keyOf(plan, name, spec, unit);
+    if (dupKey.has(k)) {
+      problems.push(`第 ${i + 1} 行：「${name}」在系统里有多条相同记录，无法自动对应`);
+      continue;
+    }
+    const item = byKey.get(k);
+    if (!item) {
+      problems.push(`第 ${i + 1} 行：在本工程本专业找不到「${name} ${spec}」，可能表格被改过`);
+      continue;
+    }
+    const avail = Number(balanceOf(item.id)) - Number(pendingOf(item.id, 0));
+    if (qty > avail + 1e-9) {
+      problems.push(`第 ${i + 1} 行：「${name}」可申请 ${fmt(avail)}，填了 ${fmt(qty)}`);
+      continue;
+    }
+    lines.push({ item, qty });
+  }
+  if (problems.length) {
+    const msg = problems.slice(0, 6).join('；') + (problems.length > 6 ? `；等共 ${problems.length} 处` : '');
+    return err(ctx, msg, back);
+  }
+  if (!lines.length) return err(ctx, '没有填写任何「本次领用」数量', back);
+
+  const tk = idem.claim(b._ft);
+  if (!tk.fresh) return ctx.flash(tk.doc_id ? '/req/' + tk.doc_id : '/req/list', '这份导入刚才已处理过，未重复生成领料单');
+  const { docId, docNo } = createReqDoc(ctx, pid, tid, mid, lines, '由 Excel 导入');
+  idem.bind(b._ft, docId);
+  return ctx.flash('/req/' + docId, `已按导入数量生成领料申请单 ${docNo}，共 ${lines.length} 项，请核对后提交`);
 }
 
 /* 了结剩余 = 放弃申请。管理员（doc.admin）与领料员（req.create）都能操作，
@@ -3028,7 +3209,7 @@ function savePassword(ctx) {
 module.exports = {
   loginPage, handleLogin, dashboard,
   inNewPage, inCreate, inDetail, inSubmit, inVoid, inList, inItemsPage, inTemplate,
-  reqNewPage, reqSave, reqDetail, reqSubmit, reqWithdraw, reqDelete, reqPrint, reqFormPreview, reqList, reqItemsPage,
+  reqNewPage, reqSave, reqPlanExport, reqImportPlan, reqDetail, reqSubmit, reqWithdraw, reqDelete, reqPrint, reqFormPreview, reqList, reqItemsPage,
   reqCloseLine, reqCloseRest, reqUnclose,
   outNewPage, outPickPage, outSave, outList, outItemsPage, outVoid,
   retNewPage, retPickPage, retSave, retList, retItemsPage,

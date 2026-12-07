@@ -101,6 +101,9 @@ function colName(n) {
 function buildXlsx(opt) {
   const { title = 'Sheet1', columns, rows } = opt;
   const sheetName = (opt.sheetName || title).replace(/[\\/*?:[\]]/g, '').slice(0, 28);
+  const unlocked = new Set((opt.unlockedCols || []).map(Number));
+  const freezeHeader = opt.freezeHeader !== false;
+  const protect = !!opt.protectSheet;
 
   const cols = columns
     .map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width || 14}" customWidth="1"/>`)
@@ -117,25 +120,48 @@ function buildXlsx(opt) {
       const cells = columns
         .map((c, ci) => {
           const ref = colName(ci + 1) + r;
+          const st = unlocked.has(ci + 1) ? 3 : 2;
           const v = row[c.key];
           if (c.type === 'number') {
-            const num = v == null || v === '' ? 0 : Number(v);
-            return `<c r="${ref}" s="2"><v>${Number.isFinite(num) ? num : 0}</v></c>`;
+            if (v == null || v === '') return `<c r="${ref}" s="${st}"/>`;
+            const num = Number(v);
+            return `<c r="${ref}" s="${st}"><v>${Number.isFinite(num) ? num : 0}</v></c>`;
           }
-          if (v == null || v === '') return `<c r="${ref}" s="2"/>`;
-          return `<c r="${ref}" s="2" t="inlineStr"><is><t>${esc(v)}</t></is></c>`;
+          if (v == null || v === '') return `<c r="${ref}" s="${st}"/>`;
+          return `<c r="${ref}" s="${st}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`;
         })
         .join('');
       return `<row r="${r}">${cells}</row>`;
     })
     .join('');
 
+  const views = freezeHeader
+    ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft"/></sheetView></sheetViews>`
+    : '';
+  const protection = protect
+    ? `<sheetProtection sheet="1" objects="0" scenarios="0" formatCells="1" formatColumns="0" formatRows="0" insertColumns="1" insertRows="1" insertHyperlinks="1" deleteColumns="1" deleteRows="1" selectLockedCells="0" sort="0" autoFilter="0" pivotTables="1" selectUnlockedCells="0"/>`
+    : '';
+  const lastCol = colName(columns.length);
+  const validations = (opt.validations || []).length
+    ? `<dataValidations count="${opt.validations.length}">` +
+      opt.validations
+        .map(
+          (v) =>
+            `<dataValidation type="custom" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="${esc(v.title || '输入不合法')}" error="${esc(v.message || '')}" sqref="${esc(v.sqref)}"><formula1>${esc(v.formula)}</formula1></dataValidation>`
+        )
+        .join('') +
+      `</dataValidations>`
+    : '';
+
   const sheet =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+    views +
     `<cols>${cols}</cols>` +
     `<sheetData>${headRow}${bodyRows}</sheetData>` +
-    `<autoFilter ref="A1:${colName(columns.length)}${rows.length + 1}"/>` +
+    protection +
+    `<autoFilter ref="A1:${lastCol}${rows.length + 1}"/>` +
+    validations +
     `</worksheet>`;
 
   const files = [
@@ -188,10 +214,11 @@ function buildXlsx(opt) {
         `<fill><patternFill patternType="solid"><fgColor rgb="FF2F5597"/><bgColor indexed="64"/></patternFill></fill></fills>` +
         `<borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders>` +
         `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-        `<cellXfs count="3">` +
+        `<cellXfs count="4">` +
         `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` +
         `<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` +
         `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>` +
+        `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1" applyProtection="1"><alignment vertical="center"/><protection locked="0"/></xf>` +
         `</cellXfs>` +
         `</styleSheet>`,
     },

@@ -369,3 +369,4 @@ table.items td .sub{font-size:12px;color:var(--muted)}
 .pm-tab.active{color:#1f4f8f;border-bottom-color:#5f93d8;font-weight:600}
 .pm-panel[hidden]{display:none}
 .pm-col-h .mini{padding:2px 8px;font-size:12px;line-height:1.4}
+.vis-hidden{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}

@@ -153,6 +153,8 @@ const ROUTES = [
 
   { m: 'GET', p: /^\/req\/new$/, h: R.reqNewPage, perm: 'req.create' },
   { m: 'POST', p: /^\/req\/save$/, h: R.reqSave, perm: 'req.create' },
+  { m: 'GET', p: /^\/req\/export-plan$/, h: R.reqPlanExport, perm: 'req.create' },
+  { m: 'POST', p: /^\/req\/import-plan$/, h: R.reqImportPlan, perm: 'req.create' },
   { m: 'GET', p: /^\/req\/list$/, h: R.reqList, perm: 'req.view' },
   { m: 'GET', p: /^\/req\/items$/, h: R.reqItemsPage, perm: 'req.items' },
   { m: 'GET', p: /^\/req\/(\d+)$/, h: (c, m) => R.reqDetail(c, Number(m[1])), perm: 'req.view' },
