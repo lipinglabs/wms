@@ -993,7 +993,7 @@ function reqDelete(ctx, id) {
 
 const REQ_FORM_SIGNS = {
   v1: ['制单', '审核', '领料', '发料'],
-  v2: ['制单', '审核', '领料', '发料', '油建技术', '油建材料'],
+  v2: ['制单', '审核', '领料', '油建技术', '油建材料', '发料'],
 };
 const reqFormVersion = (pid) => {
   const p = pid ? one('SELECT req_form FROM projects WHERE id=?', pid) : null;
