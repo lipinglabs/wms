@@ -1,7 +1,7 @@
 'use strict';
 /* 系统日志：登录记录 + 操作记录
    写入原则：日志失败绝不影响业务（业务成功是第一位的），因此所有写库都包了 try。 */
-const { all, one, run, now } = require('./db');
+const { all, one, run, now, db } = require('./db');
 
 /* 路径 → 动作。doc: 1 表示路径里带单据 id，可用于反查单号 */
 const RULES = [
@@ -28,6 +28,7 @@ const RULES = [
   { re: /^\/teams\/save$/, action: 'base.team', name: '保存施工队伍' },
   { re: /^\/base\/delete$/, action: 'base.delete', name: '删除基础档案' },
   { re: /^\/stock\/save$/, action: 'stock.rename', name: '修正物资名称规格' },
+  { re: /^\/logs\/archive-run$/, action: 'sys.log.archive', name: '归档系统日志' },
 ];
 
 const DOC_NO_RE = /[A-Z]{2}-[A-Z0-9]+-\d{8}-\d{3}/;
@@ -263,8 +264,9 @@ function backfill() {
   return n;
 }
 
-/* 统计（日志页头部） */
-function summary(where, args) {
+/* 统计（日志页头部）：table 仅允许在线表或归档表 */
+function summary(where, args, table) {
+  const t = table === 'audit_logs_archive' ? 'audit_logs_archive' : 'audit_logs';
   const w = where.length ? 'WHERE ' + where.join(' AND ') : '';
   return safe(
     () =>
@@ -273,11 +275,45 @@ function summary(where, args) {
                 SUM(CASE WHEN category = 'auth' THEN 1 ELSE 0 END) auth,
                 SUM(CASE WHEN category = 'op' THEN 1 ELSE 0 END) op,
                 SUM(CASE WHEN result = 'fail' THEN 1 ELSE 0 END) fail
-         FROM audit_logs ${w}`,
+         FROM ${t} ${w}`,
         ...args
       ),
     { total: 0, auth: 0, op: 0, fail: 0 }
   );
 }
 
-module.exports = { write, op, record, denied, backfill, summary, RULES };
+/* 日志归档：在线表只保留最近 HOT_YEARS 年，更早的整行搬到归档表 */
+const HOT_YEARS = 3;
+function archiveCutoff(years) {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - (years == null ? HOT_YEARS : years));
+  return d.toLocaleDateString('sv-SE') + ' 00:00:00';
+}
+function archiveOldLogs(cutoff) {
+  const c = cutoff || archiveCutoff();
+  return safe(
+    () => {
+      const n = one('SELECT COUNT(*) n FROM audit_logs WHERE created_at < ?', c).n;
+      if (!n) return { moved: 0, cutoff: c };
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        run(
+          `INSERT OR IGNORE INTO audit_logs_archive
+             (id,created_at,category,action,action_name,result,user_id,username,user_name,role_name,target,detail,ip,src,ukey)
+           SELECT id,created_at,category,action,action_name,result,user_id,username,user_name,role_name,target,detail,ip,src,ukey
+           FROM audit_logs WHERE created_at < ?`,
+          c
+        );
+        run('DELETE FROM audit_logs WHERE created_at < ?', c);
+        db.exec('COMMIT');
+      } catch (e) {
+        try { db.exec('ROLLBACK'); } catch {}
+        throw e;
+      }
+      return { moved: n, cutoff: c };
+    },
+    { moved: 0, cutoff: c, error: true }
+  );
+}
+
+module.exports = { write, op, record, denied, backfill, summary, archiveOldLogs, archiveCutoff, HOT_YEARS, RULES };

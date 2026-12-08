@@ -41,7 +41,8 @@ CREATE INDEX IF NOT EXISTS idx_moves_item ON stock_moves(item_id);
 CREATE INDEX IF NOT EXISTS idx_stock_proj ON stock_items(project_id, major_id);
 CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_cat ON audit_logs(category, created_at DESC);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_audit_ukey ON audit_logs(ukey);`;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_audit_ukey ON audit_logs(ukey);
+CREATE INDEX IF NOT EXISTS idx_audit_arch_time ON audit_logs_archive(created_at DESC);`;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
@@ -145,6 +146,19 @@ CREATE TABLE IF NOT EXISTS form_tokens(
    ukey: 补录幂等键，重复执行补录不会产生重复行。 */
 CREATE TABLE IF NOT EXISTS audit_logs(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT NOT NULL,
+  category TEXT NOT NULL,
+  action TEXT NOT NULL,
+  action_name TEXT,
+  result TEXT DEFAULT 'ok',
+  user_id INTEGER, username TEXT, user_name TEXT, role_name TEXT,
+  target TEXT, detail TEXT, ip TEXT,
+  src TEXT DEFAULT 'live', ukey TEXT
+);
+
+/* 日志历史归档：在线表只保留最近 3 年，更早的整行搬到这里，仍可查询/导出 */
+CREATE TABLE IF NOT EXISTS audit_logs_archive(
+  id INTEGER PRIMARY KEY,
   created_at TEXT NOT NULL,
   category TEXT NOT NULL,
   action TEXT NOT NULL,

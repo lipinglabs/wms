@@ -39,6 +39,22 @@ try {
 } catch (e) {
   console.error('[audit] 补录失败', e && e.message);
 }
+/* 日志归档：启动先跑一次，之后每 6 小时检查一次；在线表只留最近 3 年 */
+try {
+  const a = audit.archiveOldLogs();
+  if (a.moved) console.log(`[audit] 已归档 ${a.moved} 条历史日志（早于 ${a.cutoff}）`);
+} catch (e) {
+  console.error('[audit] 归档失败', e && e.message);
+}
+setInterval(() => {
+  try {
+    const a = audit.archiveOldLogs();
+    if (a.moved) console.log(`[audit] 已归档 ${a.moved} 条历史日志（早于 ${a.cutoff}）`);
+  } catch (e) {
+    console.error('[audit] 归档失败', e && e.message);
+  }
+}, 6 * 3600 * 1000).unref();
+
 const backup = require('./lib/backup');
 backup.schedule(SQLDB, DATA_DIR, __dirname, (m) => console.log(m));
 
@@ -202,6 +218,8 @@ const ROUTES = [
   { m: 'GET', p: /^\/users$/, h: R.usersPage, perm: 'sys.user' },
   { m: 'POST', p: /^\/users\/save$/, h: R.saveUser, perm: 'sys.user' },
   { m: 'GET', p: /^\/logs$/, h: R.logsPage, perm: 'sys.log' },
+  { m: 'GET', p: /^\/logs\/archive\.csv$/, h: R.logsArchiveCsv, perm: 'sys.log' },
+  { m: 'POST', p: /^\/logs\/archive-run$/, h: R.logsArchiveRun, perm: 'sys.log' },
 ];
 
 const server = http.createServer(async (req, res) => {

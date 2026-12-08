@@ -46,6 +46,27 @@ function buildScopeMap(user) {
   return map;
 }
 
+
+/* 单据列表分页：每页 100 条，筛选条件随翻页保留 */
+const PAGE_SIZE = 100;
+const pageNoOf = (ctx) => Math.max(1, Math.floor(Number(q1(ctx.query.page) || 1)) || 1);
+function pagerHtml(base, params, cur, pages, total) {
+  if (pages <= 1) return '';
+  const href = (p2) => {
+    const sp = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== '' && v != null && v !== 0) sp.set(k, String(v));
+    }
+    sp.set('page', String(p2));
+    return base + '?' + sp.toString();
+  };
+  return `<div class="pager">${
+    cur > 1 ? `<a class="mini" href="${href(cur - 1)}">上一页</a>` : '<span class="muted">上一页</span>'
+  }<span class="muted">第 ${cur} / ${pages} 页 · 共 ${total} 条</span>${
+    cur < pages ? `<a class="mini" href="${href(cur + 1)}">下一页</a>` : '<span class="muted">下一页</span>'
+  }</div>`;
+}
+
 function page(ctx, title, active, body, opt = {}) {
   return ctx.html(
     U.layout({ title, user: ctx.user, active, body, wide: opt.wide !== false, topRight: opt.topRight, scopeMap: ctx.user ? buildScopeMap(ctx.user) : null }),
@@ -593,6 +614,9 @@ function inList(ctx) {
     args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
   }
 
+  const total = one(`SELECT COUNT(*) n FROM docs d WHERE ${where.join(' AND ')}`, ...args).n;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const cur = Math.min(pageNoOf(ctx), pages);
   const rows = all(
     `SELECT d.*, p.name AS project_name, m.name AS major_name, u.name AS maker,
             (SELECT COUNT(*) FROM doc_items x WHERE x.doc_id = d.id) AS n,
@@ -600,7 +624,7 @@ function inList(ctx) {
             (SELECT GROUP_CONCAT(DISTINCT IFNULL(x.plan_no,'')) FROM doc_items x WHERE x.doc_id = d.id) AS plan_all
      FROM docs d LEFT JOIN projects p ON p.id=d.project_id LEFT JOIN majors m ON m.id=d.major_id
      LEFT JOIN users u ON u.id=d.created_by
-     WHERE ${where.join(' AND ')} ORDER BY d.doc_date DESC, d.id DESC LIMIT 300`,
+     WHERE ${where.join(' AND ')} ORDER BY d.doc_date DESC, d.id DESC LIMIT ${PAGE_SIZE} OFFSET ${(cur - 1) * PAGE_SIZE}`,
     ...args
   );
   const body = `
@@ -635,7 +659,7 @@ function inList(ctx) {
       ];
     }),
     { empty: '没有符合条件的入库单' }
-  )}</section>`;
+  )}${pagerHtml('/in/list', { project: pid, from, to, status, q }, cur, pages, total)}</section>`;
   return page(ctx, '入库查询', '/in/list', body);
 }
 
@@ -1306,6 +1330,12 @@ function reqList(ctx) {
     where.push(`(d.remark LIKE ? OR d.doc_no LIKE ? OR ${docsItemMatch('d')})`);
     args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
   }
+  const total = one(
+    `SELECT COUNT(*) n FROM docs d LEFT JOIN users u ON u.id=d.created_by WHERE ${where.join(' AND ')}`,
+    ...args
+  ).n;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const cur = Math.min(pageNoOf(ctx), pages);
   const rows = all(
     `SELECT d.*, p.name AS project_name, m.name AS major_name, t.name AS team_name, u.name AS maker_name,
             (SELECT IFNULL(SUM(x.qty),0) FROM doc_items x WHERE x.doc_id=d.id) AS qty,
@@ -1324,7 +1354,7 @@ function reqList(ctx) {
      FROM docs d LEFT JOIN projects p ON p.id=d.project_id LEFT JOIN majors m ON m.id=d.major_id
      LEFT JOIN teams t ON t.id=d.team_id LEFT JOIN users u ON u.id=d.created_by
      WHERE ${where.join(' AND ')}
-     ORDER BY ${status === 'part' ? 'wait_qty DESC, d.id DESC' : 'd.id DESC'} LIMIT 300`,
+     ORDER BY ${status === 'part' ? 'wait_qty DESC, d.id DESC' : 'd.id DESC'} LIMIT ${PAGE_SIZE} OFFSET ${(cur - 1) * PAGE_SIZE}`,
     ...args
   );
   const body = `
@@ -1353,7 +1383,7 @@ function reqList(ctx) {
       `<a class="mini" href="/req/${d.id}">查看</a>${can(ctx.user, 'req.print') ? ` <a class="mini" href="/req/${d.id}/print" target="_blank">打印</a>` : ''}${canDeleteReq(ctx.user, d) ? ` <form method="post" action="/req/${d.id}/delete" class="inline-del" onsubmit='return confirm("删除后不可恢复，确定删除这张保存中的领料单？")'><button type="submit" class="mini danger">删除</button></form>` : ''}`,
     ]),
     { empty: status === 'part' ? '没有部分出库的单据，很干净' : '没有符合条件的领料单' }
-  )}</section>`;
+  )}${pagerHtml('/req/list', { project: pid, team: tid, from, to, no, maker, q, status }, cur, pages, total)}</section>`;
   return page(ctx, '领用查询', '/req/list', body);
 }
 
@@ -1761,13 +1791,20 @@ function outList(ctx) {
     where.push(`(d.doc_no LIKE ? OR s.doc_no LIKE ? OR ${docsItemMatch('d')})`);
     args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
   }
+  const total = one(
+    `SELECT COUNT(*) n FROM docs d LEFT JOIN users u ON u.id=d.created_by LEFT JOIN docs s ON s.id=d.source_doc_id
+     WHERE ${where.join(' AND ')}`,
+    ...args
+  ).n;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const cur = Math.min(pageNoOf(ctx), pages);
   const rows = all(
     `SELECT d.*, p.name AS project_name, t.name AS team_name, u.name AS out_by, s.doc_no AS req_no, s.doc_date AS req_date,
             (SELECT IFNULL(SUM(x.qty),0) FROM doc_items x WHERE x.doc_id=d.id) AS qty,
             (SELECT COUNT(*) FROM doc_items x WHERE x.doc_id=d.id) AS n
      FROM docs d LEFT JOIN projects p ON p.id=d.project_id LEFT JOIN teams t ON t.id=d.team_id
      LEFT JOIN users u ON u.id=d.created_by LEFT JOIN docs s ON s.id=d.source_doc_id
-     WHERE ${where.join(' AND ')} ORDER BY d.id DESC LIMIT 300`,
+     WHERE ${where.join(' AND ')} ORDER BY d.id DESC LIMIT ${PAGE_SIZE} OFFSET ${(cur - 1) * PAGE_SIZE}`,
     ...args
   );
   const body = `
@@ -1792,7 +1829,7 @@ function outList(ctx) {
       `<a class="mini" href="/doc/${d.id}">明细</a>`,
     ]),
     { empty: '没有出库记录' }
-  )}</section>`;
+  )}${pagerHtml('/out/list', { project: pid, team: tid, from, to, who, q }, cur, pages, total)}</section>`;
   return page(ctx, '出库查询', '/out/list', body);
 }
 
@@ -1950,13 +1987,20 @@ function retList(ctx) {
     where.push(`(d.doc_no LIKE ? OR s.doc_no LIKE ? OR ${docsItemMatch('d')})`);
     args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
   }
+  const total = one(
+    `SELECT COUNT(*) n FROM docs d LEFT JOIN users u ON u.id=d.created_by LEFT JOIN docs s ON s.id=d.source_doc_id
+     WHERE ${where.join(' AND ')}`,
+    ...args
+  ).n;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const cur = Math.min(pageNoOf(ctx), pages);
   const rows = all(
     `SELECT d.*, p.name AS project_name, t.name AS team_name, u.name AS back_by, s.doc_no AS req_no,
             (SELECT IFNULL(SUM(x.qty),0) FROM doc_items x WHERE x.doc_id=d.id) AS qty,
             (SELECT COUNT(*) FROM doc_items x WHERE x.doc_id=d.id) AS n
      FROM docs d LEFT JOIN projects p ON p.id=d.project_id LEFT JOIN teams t ON t.id=d.team_id
      LEFT JOIN users u ON u.id=d.created_by LEFT JOIN docs s ON s.id=d.source_doc_id
-     WHERE ${where.join(' AND ')} ORDER BY d.id DESC LIMIT 300`,
+     WHERE ${where.join(' AND ')} ORDER BY d.id DESC LIMIT ${PAGE_SIZE} OFFSET ${(cur - 1) * PAGE_SIZE}`,
     ...args
   );
   const body = `
@@ -1978,7 +2022,7 @@ function retList(ctx) {
       `<a class="mini" href="/doc/${d.id}">明细</a>`,
     ]),
     { empty: '没有退料记录' }
-  )}</section>`;
+  )}${pagerHtml('/ret/list', { project: pid, from, to, q }, cur, pages, total)}</section>`;
   return page(ctx, '退料查询', '/ret/list', body);
 }
 
@@ -3028,6 +3072,8 @@ function logsPage(ctx) {
   const to = q1(ctx.query.to) || '';
   const pageNo = Math.max(1, Math.floor(Number(q1(ctx.query.page) || 1)) || 1);
   const SIZE = 100;
+  const arch = q1(ctx.query.arch) === '1';
+  const table = arch ? 'audit_logs_archive' : 'audit_logs';
 
   const where = [];
   const args = [];
@@ -3043,15 +3089,18 @@ function logsPage(ctx) {
     args.push(like, like, like, like, like);
   }
 
-  const cnt = audit.summary(where, args);
+  const cnt = audit.summary(where, args, table);
   const total = Number(cnt.total || 0);
   const pages = Math.max(1, Math.ceil(total / SIZE));
   const cur = Math.min(pageNo, pages);
   const rows = all(
-    `SELECT * FROM audit_logs ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    `SELECT * FROM ${table} ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
      ORDER BY created_at DESC, id DESC LIMIT ${SIZE} OFFSET ${(cur - 1) * SIZE}`,
     ...args
   );
+  const hotTotal = one('SELECT COUNT(*) n FROM audit_logs').n;
+  const archTotal = one('SELECT COUNT(*) n FROM audit_logs_archive').n;
+  const cutoff = audit.archiveCutoff();
 
   const users = all('SELECT id, name, username FROM users ORDER BY id');
   const link = (patch) => {
@@ -3062,6 +3111,7 @@ function logsPage(ctx) {
     if (q) sp.set('q', q);
     if (from) sp.set('from', from);
     if (to) sp.set('to', to);
+    if (arch) sp.set('arch', '1');
     for (const [k, v] of Object.entries(patch || {})) {
       if (v) sp.set(k, String(v));
       else sp.delete(k);
@@ -3078,7 +3128,15 @@ function logsPage(ctx) {
   const body = `
   ${msgBar(ctx)}
   <section class="panel">
-    <form class="toolbar" method="get" action="/logs">
+    <div class="row-gap" style="align-items:center;gap:8px">
+      <a class="btn ${arch ? 'ghost' : 'primary'}" href="/logs">在线日志（近 ${audit.HOT_YEARS} 年）</a>
+      <a class="btn ${arch ? 'primary' : 'ghost'}" href="/logs?arch=1">历史归档</a>
+      <span class="muted" style="font-size:12.5px">在线 ${hotTotal} 条｜归档 ${archTotal} 条｜早于 ${cutoff.slice(0, 10)} 自动归档</span>
+      <form method="post" action="/logs/archive-run" class="inline-del"><button class="btn ghost" type="submit">立即归档</button></form>
+      <a class="btn ghost" href="/logs/archive.csv">下载归档 CSV</a>
+    </div>
+    <form class="toolbar" method="get" action="/logs" style="margin-top:10px">
+      ${arch ? '<input type="hidden" name="arch" value="1">' : ''}
       <select name="cat">
         <option value="">全部类别</option>
         <option value="auth"${cat === 'auth' ? ' selected' : ''}>登录</option>
@@ -3097,21 +3155,26 @@ function logsPage(ctx) {
     </form>
   </section>
   <section class="panel">
-    <h2>日志记录 <small class="muted">共 ${total} 条${
+    <h2>${arch ? '历史归档' : '日志记录'} <small class="muted">共 ${total} 条${
       total ? `｜登录 ${Number(cnt.auth || 0)}｜操作 ${Number(cnt.op || 0)}｜失败 ${Number(cnt.fail || 0)}` : ''
     }</small></h2>
     ${U.table(
       [
-        { label: '时间', width: '146px' },
-        { label: '类别', width: '112px' },
-        { label: '操作人', width: '152px' },
-        { label: '操作', width: '118px' },
-        { label: '对象', width: '186px' },
+        { label: '时间', width: '92px' },
+        { label: '类别', width: '72px' },
+        { label: '操作人', width: '96px' },
+        { label: '操作', width: '88px' },
+        { label: '对象', width: '92px' },
         { label: '详情' },
-        { label: 'IP', width: '118px' },
+        { label: 'IP', width: '60px' },
       ],
-      rows.map((r) => [
-        `<span class="nowrap">${U.esc(r.created_at || '')}</span>`,
+      rows.map((r) => {
+        const ts = String(r.created_at || '');
+        const sp = ts.indexOf(' ');
+        const tDate = sp > 0 ? ts.slice(0, sp) : ts;
+        const tTime = sp > 0 ? ts.slice(sp + 1) : '';
+        return [
+        `<span class="nowrap">${U.esc(tDate)}${tTime ? `<br><small class="op-sub">${U.esc(tTime)}</small>` : ''}</span>`,
         `<span class="tags">${catTag(r)}${resultTag(r)}${srcTag(r)}</span>`,
         `${U.esc(r.user_name || '—')}<br><small class="op-sub">${U.esc(r.username || '')}${
           r.role_name ? ' · ' + U.esc(r.role_name) : ''
@@ -3120,8 +3183,9 @@ function logsPage(ctx) {
         U.esc(r.target || '—'),
         U.esc(r.detail || ''),
         U.esc(r.ip || '—'),
-      ]),
-      { empty: '没有符合条件的日志' }
+      ];
+      }),
+      { empty: arch ? '还没有历史归档（在线日志超过 3 年后会自动转入）' : '没有符合条件的日志' }
     )}
     ${
       pages > 1
@@ -3134,10 +3198,55 @@ function logsPage(ctx) {
     }
   </section>
   <p class="muted" style="font-size:12.5px">
-    说明：日志自本功能上线起实时记录。标「补录」的条目由历史单据、会话与领料记录回溯生成，
-    时间取自业务数据本身，不是当时的真实访问时间，仅用于补齐全貌。日志只增不改，不可删除。
+    说明：日志只增不改，不可删除。在线表只保留最近 ${audit.HOT_YEARS} 年，更早的会自动转入「历史归档」，
+    归档记录仍可按日期、人员、关键字查询，也可下载 CSV 长期保存。标「补录」的条目由历史单据、会话与领料记录回溯生成，
+    时间取自业务数据本身，不是当时的真实访问时间，仅用于补齐全貌。
   </p>`;
   return page(ctx, '系统日志', '/logs', body);
+}
+
+
+/* 下载历史归档日志（管理员）：带 BOM 的 CSV，Excel 直接打开不乱码 */
+function logsArchiveCsv(ctx) {
+  const rows = all('SELECT * FROM audit_logs_archive ORDER BY created_at DESC, id DESC');
+  const head = ['时间', '类别', '结果', '操作', '操作人', '账号', '角色', '对象', '详情', 'IP', '来源'];
+  const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const lines = [head.map(q).join(',')];
+  for (const r of rows) {
+    lines.push(
+      [
+        r.created_at || '',
+        r.category === 'auth' ? '登录' : '操作',
+        r.result === 'fail' ? '失败' : '成功',
+        r.action_name || r.action || '',
+        r.user_name || '',
+        r.username || '',
+        r.role_name || '',
+        r.target || '',
+        r.detail || '',
+        r.ip || '',
+        r.src === 'backfill' ? '补录' : '实时',
+      ]
+        .map(q)
+        .join(',')
+    );
+  }
+  const buf = Buffer.from('\uFEFF' + lines.join('\r\n'), 'utf8');
+  const fname = `系统日志归档-${today().replace(/-/g, '')}.csv`;
+  ctx.res.writeHead(200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="logs-archive.csv"; filename*=UTF-8''${encodeURIComponent(fname)}`,
+    'Content-Length': buf.length,
+    'Cache-Control': 'no-store',
+  });
+  ctx.res.end(buf);
+}
+
+/* 立即执行一次归档（管理员手动触发，日常由服务自动执行） */
+function logsArchiveRun(ctx) {
+  const r = audit.archiveOldLogs();
+  if (r.moved) return ctx.flash('/logs?arch=1', `已把 ${r.moved} 条历史日志转入归档（早于 ${r.cutoff.slice(0, 10)}）`);
+  return ctx.flash('/logs', `没有需要归档的日志：在线表只保留最近 ${audit.HOT_YEARS} 年`);
 }
 
 const CITY_LIST = ['龙口', '北京', '上海', '广州', '深圳', '天津', '重庆', '青岛', '烟台', '济南', '大连', '沈阳', '长春', '哈尔滨', '西安', '成都', '武汉', '南京', '杭州', '苏州', '厦门', '福州', '郑州', '长沙', '合肥', '昆明', '贵阳', '南宁', '海口', '太原', '石家庄', '呼和浩特', '兰州', '西宁', '银川', '乌鲁木齐', '拉萨', '南昌'];
@@ -3215,6 +3324,6 @@ module.exports = {
   retNewPage, retPickPage, retSave, retList, retItemsPage,
   stockPage, stockSaveItem, stockOutPage, docView, exportXlsx, aiChat, apiWeather,
   majorsPage, saveMajor, projectsPage, saveProject, saveProjectScope, teamsPage, saveTeam,
-  rolesPage, saveRole, createRole, usersPage, saveUser, logsPage, settingsPage, saveCity, savePassword,
+  rolesPage, saveRole, createRole, usersPage, saveUser, logsPage, logsArchiveCsv, logsArchiveRun, settingsPage, saveCity, savePassword,
   deleteBase,
 };
