@@ -126,15 +126,17 @@ function parseImport(buf, filename) {
 
   if (!rows.length) throw new Error('文件是空的');
   let header = rows[0].map((h) => String(h).replace(/\s/g, ''));
-  const need = ['工程名称', '物资名称', '单位', '数量'];
-  const missing = (h) => need.filter((k) => !h.some((x) => x.includes(k)));
+  /* 必需列支持常见别名：「物资名称 / 物料名称」「工程名称 / 项目名称」，
+     与下面 idx 的匹配口径保持一致，避免表头写了别名却报“缺少列” */
+  const need = [['工程名称', '项目名称'], ['物资名称', '物料名称'], ['单位'], ['数量']];
+  const missing = (h) => need.filter((alts) => !alts.some((k) => h.some((x) => x.includes(k))));
   // 允许不带表头直接粘贴：首列是数字时按模板列序处理
   if (missing(header).length && /^\d+$/.test(String(rows[0][0] ?? '').trim())) {
     header = TEMPLATE_HEADER.slice();
     rows = [header, ...rows];
   }
   const miss = missing(header);
-  if (miss.length) throw new Error('表头缺少列：' + miss.join('、') + '（请连同表头一起复制，或使用系统模板）');
+  if (miss.length) throw new Error('表头缺少列：' + miss.map((a) => a[0]).join('、') + '（请连同表头一起复制，或使用系统模板）');
 
   const find = (...names) => header.findIndex((h) => names.some((n) => h.includes(n)));
   const idx = {

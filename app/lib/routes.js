@@ -391,11 +391,23 @@ function dashboard(ctx) {
   const pids = projectsOf(ctx).map((p) => p.id);
   const scope = pids.length ? `(${pids.join(',')})` : '(0)';
   const d0 = today();
-  /* 四个卡片：今日新增入库单 / 待出库领料单 / 今日新增领料单 / 今日出库 */
-  const inToday = one(`SELECT COUNT(*) n FROM docs WHERE type='IN' AND doc_date=? AND project_id IN ${scope}`, d0).n;
+  /* 四个卡片：今日新增入库单 / 待出库领料单 / 今日新增领料单 / 今日出库
+     「今日新增」按制单时间（created_at）统计，不按单据上的业务日期：
+     入库单的「到货日期」允许补录成过去日期，用它统计会漏掉今天补录的单。
+     已作废的单据（作废入库、撤回出库）不计入新增。 */
+  const inToday = one(
+    `SELECT COUNT(*) n FROM docs WHERE type='IN' AND substr(created_at,1,10)=? AND status!='void' AND project_id IN ${scope}`,
+    d0
+  ).n;
   const waitOut = one(`SELECT COUNT(*) n FROM docs WHERE type='REQ' AND status IN ('submitted','part') AND project_id IN ${scope}`).n;
-  const reqToday = one(`SELECT COUNT(*) n FROM docs WHERE type='REQ' AND doc_date=? AND project_id IN ${scope}`, d0).n;
-  const outToday = one(`SELECT COUNT(*) n FROM docs WHERE type='OUT' AND doc_date=? AND project_id IN ${scope}`, d0).n;
+  const reqToday = one(
+    `SELECT COUNT(*) n FROM docs WHERE type='REQ' AND substr(created_at,1,10)=? AND status!='void' AND project_id IN ${scope}`,
+    d0
+  ).n;
+  const outToday = one(
+    `SELECT COUNT(*) n FROM docs WHERE type='OUT' AND substr(created_at,1,10)=? AND status!='void' AND project_id IN ${scope}`,
+    d0
+  ).n;
   const recent = all(
     `SELECT d.*, p.name AS project_name FROM docs d LEFT JOIN projects p ON p.id=d.project_id
      WHERE d.project_id IN ${scope} ORDER BY d.id DESC LIMIT 8`
