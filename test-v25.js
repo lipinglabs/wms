@@ -99,6 +99,12 @@ const ymd = (offset) => new Date(Date.now() + offset * 86400000).toLocaleDateStr
   html = await dash();
   check('撤回后今日出库 0', card(html, '今日出库') === 0, card(html, '今日出库'));
 
+  /* 6. 布局契约：品牌区与标题栏必须同高（--head-h），底边才能对齐 */
+  const css = await text(await a('/app.css'));
+  check('样式表定义统一头部高度', /--head-h:\s*84px/.test(css));
+  check('品牌区使用统一头部高度', /\.brand\{[^}]*height:var\(--head-h\)/.test(css));
+  check('标题栏使用统一头部高度', /\.topbar\{[^}]*height:var\(--head-h\)/.test(css));
+
   console.log(`\n合计 ${pass + fail} 项：通过 ${pass}，失败 ${fail}`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('测试异常:', e); process.exit(2); });
