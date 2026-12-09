@@ -563,8 +563,8 @@ function inDetail(ctx, id) {
   </section>
   <section class="panel"><h2>明细（${items.length} 行）</h2>
     ${U.table(
-      [{ label: '序号' }, { label: '需求计划编号' }, { label: '物资名称' }, { label: '规格型号' }, { label: '技术要求' }, { label: '单位' }, { label: '数量', align: 'r' }],
-      items.map((i2) => [String(i2.seq), U.esc(i2.plan_no || ''), U.esc(i2.name), U.esc(i2.spec || ''), U.esc(i2.tech_req || ''), U.esc(i2.unit), fmt(i2.qty)])
+      [{ label: '序号' }, { label: '需求计划编号' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '技术要求' }, { label: '单位' }, { label: '数量', align: 'r' }],
+      items.map((i2) => [String(i2.seq), U.esc(i2.plan_no || ''), U.esc(i2.material_code || ''), U.esc(i2.name), U.esc(i2.spec || ''), U.esc(i2.tech_req || ''), U.esc(i2.unit), fmt(i2.qty)])
     )}
   </section>`;
   return page(ctx, '入库单', '/in/list', body);
@@ -718,10 +718,10 @@ function inItemsPage(ctx) {
     </form>
   </section>
   <section class="panel">${U.table(
-    [{ label: '工程' }, { label: '专业' }, { label: '序号', align: 'r' }, { label: '需求计划编号' }, { label: '物资名称' }, { label: '规格型号' }, { label: '技术要求' }, { label: '单位' }, { label: '数量', align: 'r' }, { label: '出库数量', align: 'r' }, { label: '退库数量', align: 'r' }, { label: '剩余数量', align: 'r' }],
+    [{ label: '工程' }, { label: '专业' }, { label: '序号', align: 'r' }, { label: '需求计划编号' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '技术要求' }, { label: '单位' }, { label: '数量', align: 'r' }, { label: '出库数量', align: 'r' }, { label: '退库数量', align: 'r' }, { label: '剩余数量', align: 'r' }],
     rows.map((r) => [
       U.esc(r.project_name), U.esc(r.major_name), String(r.seq || ''),
-      U.esc(r.plan_no || ''), U.esc(r.name), U.esc(r.spec || ''), U.esc(r.tech_req || ''), U.esc(r.unit),
+      U.esc(r.plan_no || ''), U.esc(r.material_code || ''), U.esc(r.name), U.esc(r.spec || ''), U.esc(r.tech_req || ''), U.esc(r.unit),
       fmt(r.in_qty), fmt(r.out_qty), (Number(r.ret_qty) > 0 ? `<span class="in">${fmt(r.ret_qty)}</span>` : fmt(0)), `<b>${fmt(r.balance)}</b>`,
     ]),
     { empty: '没有入库记录' }
@@ -776,10 +776,11 @@ function reqNewPage(ctx) {
         <span class="hint" id="kw-hint"></span>
       </div>
       ${U.table(
-        [{ label: '选择' }, { label: '需求计划编号', width: '132px' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '到货日期' }, { label: '到货数量', align: 'r' }, { label: '出库明细' }, { label: '结存', align: 'r' }, { label: '已申请待出库', align: 'r' }, { label: '可申请', align: 'r' }, { label: '本次领用', align: 'r' }],
+        [{ label: '选择' }, { label: '需求计划编号', width: '132px' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '到货日期' }, { label: '到货数量', align: 'r' }, { label: '出库明细' }, { label: '结存', align: 'r' }, { label: '已申请待出库', align: 'r' }, { label: '可申请', align: 'r' }, { label: '本次领用', align: 'r' }],
         items.map((r) => [
           `<input type="checkbox" name="pick" value="${r.id}">`,
           U.esc(r.plan_no || ''),
+          U.esc(r.material_code || ''),
           U.esc(r.name),
           U.esc(r.spec || ''),
           U.esc(r.unit),
@@ -1073,7 +1074,7 @@ function reqDetail(ctx, id) {
     d.id, d.id, d.id, d.id
   );
   const closures = all(
-    `SELECT c.*, u.name AS by_name, si.name AS item_name, si.unit
+    `SELECT c.*, u.name AS by_name, si.name AS item_name, si.material_code AS item_code, si.unit
      FROM req_closures c
      LEFT JOIN users u ON u.id = c.user_id
      LEFT JOIN stock_items si ON si.id = c.stock_item_id
@@ -1111,11 +1112,11 @@ function reqDetail(ctx, id) {
   </section>
   <section class="panel"><h2>明细</h2>
     ${U.table(
-      [{ label: '序号' }, { label: '需求计划编号', width: '132px' }, { label: '物资名称' }, { label: '规格型号' }, { label: '技术要求' }, { label: '单位' }, { label: '申请数量', align: 'r' }, { label: '已出库', align: 'r' }, { label: '已退料', align: 'r' }, { label: '放弃领用', align: 'r' }, { label: '待出库', align: 'r' }, { label: '' }],
+      [{ label: '序号' }, { label: '需求计划编号', width: '132px' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '技术要求' }, { label: '单位' }, { label: '申请数量', align: 'r' }, { label: '已出库', align: 'r' }, { label: '已退料', align: 'r' }, { label: '放弃领用', align: 'r' }, { label: '待出库', align: 'r' }, { label: '' }],
       items.map((i2) => {
         const left = lineLeft(i2);
         return [
-          String(i2.seq), U.esc(i2.plan_no || ''), U.esc(i2.name), U.esc(i2.spec || ''), U.esc(i2.tech_req || ''), U.esc(i2.unit),
+          String(i2.seq), U.esc(i2.plan_no || ''), U.esc(i2.material_code || ''), U.esc(i2.name), U.esc(i2.spec || ''), U.esc(i2.tech_req || ''), U.esc(i2.unit),
           fmt(i2.qty), fmt(i2.out_qty), fmt(i2.ret_qty),
           Number(i2.closed_qty) > 0 ? `<span class="muted">${fmt(i2.closed_qty)}</span>` : '0',
           `<b>${fmt(left)}</b>`,
@@ -1130,9 +1131,10 @@ function reqDetail(ctx, id) {
     closures.length
       ? `<section class="panel"><h2>放弃领用记录（${closures.length}）</h2>
     ${U.table(
-      [{ label: '时间' }, { label: '物资名称' }, { label: '放弃数量', align: 'r' }, { label: '操作人' }, { label: '' }],
+      [{ label: '时间' }, { label: '物料编码' }, { label: '物资名称' }, { label: '放弃数量', align: 'r' }, { label: '操作人' }, { label: '' }],
       closures.map((c) => [
         U.esc(c.created_at || ''),
+        U.esc(c.item_code || ''),
         U.esc(c.item_name || ''),
         fmt(c.qty) + ' ' + U.esc(c.unit || ''),
         U.esc(c.by_name || ''),
@@ -1249,6 +1251,8 @@ const reqFormVersion = (pid) => {
 
 function reqFormHtml(d, items, form, opt = {}) {
   const signs = REQ_FORM_SIGNS[form] || REQ_FORM_SIGNS.v1;
+  /* 版本2 在「物资名称」左侧多一列「物料编码」；版本1 保持原样 */
+  const withCode = form === 'v2';
   const blanks = Math.max(0, 8 - items.length);
   const pdfJson = JSON.stringify({
     filename: `${d.doc_no}-领料申请单.pdf`,
@@ -1261,23 +1265,32 @@ function reqFormHtml(d, items, form, opt = {}) {
       ['专业', d.major_name || ''],
       ['制单人', d.maker || ''],
     ],
-    columns: [
-      ['序号', 0.07, 'center'], ['物资名称', 0.27, 'left'], ['规格型号', 0.25, 'left'],
-      ['单位', 0.08, 'center'], ['数量', 0.10, 'right'], ['实发数量', 0.11, 'right'], ['备注', 0.12, 'left'],
-    ],
-    rows: items.map((it, n) => [String(n + 1), it.name || '', it.spec || '', it.unit || '', fmt(it.qty), '', '']),
+    columns: withCode
+      ? [
+          ['序号', 0.05, 'center'], ['物料编码', 0.13, 'left'], ['物资名称', 0.22, 'left'], ['规格型号', 0.22, 'left'],
+          ['单位', 0.06, 'center'], ['数量', 0.09, 'right'], ['实发数量', 0.11, 'right'], ['备注', 0.12, 'left'],
+        ]
+      : [
+          ['序号', 0.07, 'center'], ['物资名称', 0.27, 'left'], ['规格型号', 0.25, 'left'],
+          ['单位', 0.08, 'center'], ['数量', 0.10, 'right'], ['实发数量', 0.11, 'right'], ['备注', 0.12, 'left'],
+        ],
+    rows: items.map((it, n) =>
+      withCode
+        ? [String(n + 1), it.material_code || '', it.name || '', it.spec || '', it.unit || '', fmt(it.qty), '', '']
+        : [String(n + 1), it.name || '', it.spec || '', it.unit || '', fmt(it.qty), '', '']
+    ),
     blanks,
     remark: d.remark || '',
     signs,
   }).replace(/</g, '\\u003c');
   const rows = items
     .map(
-      (i2, n) => `<tr><td>${n + 1}</td><td>${U.esc(i2.name)}</td><td>${U.esc(i2.spec || '')}</td><td>${U.esc(i2.unit)}</td>
+      (i2, n) => `<tr><td>${n + 1}</td>${withCode ? `<td>${U.esc(i2.material_code || '')}</td>` : ''}<td>${U.esc(i2.name)}</td><td>${U.esc(i2.spec || '')}</td><td>${U.esc(i2.unit)}</td>
       <td class="r">${fmt(i2.qty)}</td><td></td><td></td></tr>`
     )
     .join('');
   const blank = Array.from({ length: blanks })
-    .map(() => '<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>')
+    .map(() => `<tr><td>&nbsp;</td>${withCode ? '<td></td>' : ''}<td></td><td></td><td></td><td></td><td></td><td></td></tr>`)
     .join('');
   const signHtml = signs.map((s) => `<div>${U.esc(s)}：<span></span></div>`).join('');
   const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>${U.esc(d.doc_no)} 领料申请单</title>
@@ -1311,7 +1324,11 @@ function reqFormHtml(d, items, form, opt = {}) {
   <div>制单人：<b>${U.esc(d.maker || '')}</b></div>
 </div>
 <table>
-  <thead><tr><th style="width:6%">序号</th><th style="width:28%">物资名称</th><th style="width:26%">规格型号</th><th style="width:8%">单位</th><th style="width:10%">数量</th><th style="width:11%">实发数量</th><th style="width:11%">备注</th></tr></thead>
+  <thead><tr>${
+    withCode
+      ? '<th style="width:5%">序号</th><th style="width:13%">物料编码</th><th style="width:22%">物资名称</th><th style="width:22%">规格型号</th><th style="width:6%">单位</th><th style="width:9%">数量</th><th style="width:11%">实发数量</th><th style="width:12%">备注</th>'
+      : '<th style="width:6%">序号</th><th style="width:28%">物资名称</th><th style="width:26%">规格型号</th><th style="width:8%">单位</th><th style="width:10%">数量</th><th style="width:11%">实发数量</th><th style="width:11%">备注</th>'
+  }</tr></thead>
   <tbody>${rows}${blank}</tbody>
 </table>
 ${d.remark ? `<div style="margin-top:8px;font-size:12.5px">备注：${U.esc(d.remark)}</div>` : ''}
@@ -1341,9 +1358,9 @@ function reqFormPreview(ctx) {
     remark: '此为格式预览，内容为示例。',
   };
   const items = [
-    { name: '无缝钢管', spec: 'Φ114×6 20#', unit: '米', qty: 12 },
-    { name: '等径三通', spec: 'DN100 SCH40', unit: '个', qty: 4 },
-    { name: '焊条', spec: 'J422 Φ3.2', unit: '公斤', qty: 20 },
+    { material_code: 'WD-001', name: '无缝钢管', spec: 'Φ114×6 20#', unit: '米', qty: 12 },
+    { material_code: 'WD-002', name: '等径三通', spec: 'DN100 SCH40', unit: '个', qty: 4 },
+    { material_code: '', name: '焊条', spec: 'J422 Φ3.2', unit: '公斤', qty: 20 },
   ];
   return ctx.html(reqFormHtml(d, items, form, { preview: true }));
 }
@@ -1467,7 +1484,7 @@ function reqItemsQuery(f, scopeIds, withStatus) {
   const rows = all(
     `SELECT d.id AS req_id, d.doc_no, d.doc_date, d.status,
             p.name AS project_name, m.name AS major_name, t.name AS team_name, u.name AS maker,
-            x.plan_no, x.name, x.spec, x.unit, x.qty,
+            x.plan_no, x.material_code, x.name, x.spec, x.unit, x.qty,
             IFNULL((SELECT SUM(o.qty) FROM doc_items o JOIN docs od ON od.id=o.doc_id
               WHERE od.type='OUT' AND od.status!='void' AND od.source_doc_id=d.id AND o.stock_item_id=x.stock_item_id),0) AS out_qty,
             IFNULL((SELECT SUM(c.qty) FROM req_closures c
@@ -1511,7 +1528,7 @@ function reqItemsPage(ctx) {
   <section class="panel">${U.table(
     [
       { label: '领料单号' }, { label: '申请日期' }, { label: '项目' }, { label: '需求计划编号' },
-      { label: '物资名称' }, { label: '规格型号' }, { label: '单位' },
+      { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' },
       { label: '数量', align: 'r' }, { label: '出库数量', align: 'r' }, { label: '放弃领用', align: 'r' }, { label: '待出库', align: 'r' }, { label: '制单人' },
     ],
     rows.map((r2) => [
@@ -1519,6 +1536,7 @@ function reqItemsPage(ctx) {
       U.esc(r2.doc_date || ''),
       U.esc(r2.project_name || ''),
       U.esc(r2.plan_no || ''),
+      U.esc(r2.material_code || ''),
       U.esc(r2.name),
       U.esc(r2.spec || ''),
       U.esc(r2.unit),
@@ -1564,7 +1582,7 @@ function outRetItemsQuery(type, f, pids) {
     `SELECT d.id AS doc_id, d.doc_no, d.doc_date, s.id AS req_id, s.doc_no AS req_no, s.doc_date AS req_date,
             p.name AS project_name, m.name AS major_name, t.name AS team_name,
             u.name AS who, requ.name AS req_maker,
-            x.plan_no, x.name, x.spec, x.unit, x.qty, x.seq
+            x.plan_no, x.material_code, x.name, x.spec, x.unit, x.qty, x.seq
      FROM docs d
      JOIN doc_items x ON x.doc_id = d.id
      LEFT JOIN docs s ON s.id = d.source_doc_id
@@ -1606,7 +1624,7 @@ function outRetItemsPage(ctx, type, o) {
   <section class="panel">${U.table(
     [
       { label: o.docCol }, { label: o.dateCol }, { label: '工程' }, { label: '专业' }, { label: '领料单位' },
-      { label: '需求计划编号' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' },
+      { label: '需求计划编号' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' },
       { label: '数量', align: 'r' }, { label: '领料单号' }, { label: o.whoLabel },
     ],
     rows.map((r2) => [
@@ -1616,6 +1634,7 @@ function outRetItemsPage(ctx, type, o) {
       U.esc(r2.major_name || ''),
       U.esc(r2.team_name || ''),
       U.esc(r2.plan_no || ''),
+      U.esc(r2.material_code || ''),
       U.esc(r2.name || ''),
       U.esc(r2.spec || ''),
       U.esc(r2.unit || ''),
@@ -1725,10 +1744,10 @@ function outPickPage(ctx, reqId) {
       <input type="hidden" name="req_id" value="${d.id}">
       <input type="hidden" name="_ft" value="${idem.issue()}">
       ${U.table(
-        [{ label: '勾选' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '申请', align: 'r' }, { label: '已出', align: 'r' }, { label: '待出', align: 'r' }, { label: '结存', align: 'r' }, { label: '本次出库', align: 'r' }],
+        [{ label: '勾选' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '申请', align: 'r' }, { label: '已出', align: 'r' }, { label: '待出', align: 'r' }, { label: '结存', align: 'r' }, { label: '本次出库', align: 'r' }],
         lines.map((i2) => [
           `<input type="checkbox" name="pick" value="${i2.id}">`,
-          U.esc(i2.name), U.esc(i2.spec || ''), U.esc(i2.unit),
+          U.esc(i2.material_code || ''), U.esc(i2.name), U.esc(i2.spec || ''), U.esc(i2.unit),
           fmt(i2.qty), fmt(i2.out_qty), fmt(i2.left), fmt(i2.stock),
           `<input class="qty" type="number" step="0.001" min="0" max="${i2.left}" name="qty_${i2.id}" placeholder="${fmt(i2.left)}">`,
         ]),
@@ -1948,10 +1967,10 @@ function retPickPage(ctx, reqId) {
       <input type="hidden" name="req_id" value="${d.id}">
       <input type="hidden" name="_ft" value="${idem.issue()}">
       ${U.table(
-        [{ label: '勾选' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '已出库', align: 'r' }, { label: '已退', align: 'r' }, { label: '可退', align: 'r' }, { label: '本次退料', align: 'r' }],
+        [{ label: '勾选' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '已出库', align: 'r' }, { label: '已退', align: 'r' }, { label: '可退', align: 'r' }, { label: '本次退料', align: 'r' }],
         lines.map((i2) => [
           `<input type="checkbox" name="pick" value="${i2.id}">`,
-          U.esc(i2.name), U.esc(i2.spec || ''), U.esc(i2.unit),
+          U.esc(i2.material_code || ''), U.esc(i2.name), U.esc(i2.spec || ''), U.esc(i2.unit),
           fmt(i2.out_qty), fmt(i2.ret_qty), fmt(i2.left),
           `<input class="qty" type="number" step="0.001" min="0" max="${i2.left}" name="qty_${i2.id}" placeholder="${fmt(i2.left)}">`,
         ]),
@@ -2120,12 +2139,12 @@ function stockPage(ctx) {
     <p class="muted">同一物资不同批次分行显示、互不合并；结存由入库、出库、退料流水汇总得出。${canEdit ? '名称或规格有错别字时点「编辑」修正。' : ''}</p>
   </section>
   <section class="panel">${U.table(
-    [{ label: '工程' }, { label: '专业' }, { label: '需求计划编号' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '入库', align: 'r' }, { label: '出库', align: 'r' }, { label: '退料', align: 'r' }, { label: '结存', align: 'r' }, { label: '最近到货' }, { label: '' }],
+    [{ label: '工程' }, { label: '专业' }, { label: '需求计划编号' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '入库', align: 'r' }, { label: '出库', align: 'r' }, { label: '退料', align: 'r' }, { label: '结存', align: 'r' }, { label: '最近到货' }, { label: '' }],
     rows.map((r) => {
       const link = new URLSearchParams(backQuery);
       link.set('edit', String(r.id));
       return [
-        U.esc(r.project_name), U.esc(r.major_name), U.esc(r.plan_no || ''), U.esc(r.name), U.esc(r.spec || ''), U.esc(r.unit),
+        U.esc(r.project_name), U.esc(r.major_name), U.esc(r.plan_no || ''), U.esc(r.material_code || ''), U.esc(r.name), U.esc(r.spec || ''), U.esc(r.unit),
         fmt(r.in_qty), fmt(r.out_qty), fmt(r.ret_qty), `<b>${fmt(r.balance)}</b>`, U.esc(r.arrival_date || ''),
         `<a class="mini" href="/stock/${r.id}/outs" target="_blank">出库明细</a>${canEdit ? ` <a class="mini" href="/stock?${link.toString()}">编辑</a>` : ''}`,
       ];
@@ -2193,6 +2212,7 @@ function stockOutPage(ctx, itemId) {
   ${msgBar(ctx)}
   <section class="panel">
     <div class="doc-head">
+      <div><small>物料编码</small><b>${U.esc(item.material_code || '—')}</b></div>
       <div><small>物资名称</small><b>${U.esc(item.name)}</b></div>
       <div><small>规格型号</small><b>${U.esc(item.spec || '—')}</b></div>
       <div><small>需求计划编号</small><b>${U.esc(item.plan_no || '—')}</b></div>
@@ -2319,8 +2339,8 @@ function docView(ctx, id) {
   </section>
   <section class="panel"><h2>明细</h2>
     ${U.table(
-      [{ label: '序号' }, { label: '需求计划编号' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '数量', align: 'r' }],
-      items.map((i2) => [String(i2.seq), U.esc(i2.plan_no || ''), U.esc(i2.name), U.esc(i2.spec || ''), U.esc(i2.unit), fmt(i2.qty)])
+      [{ label: '序号' }, { label: '需求计划编号' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '数量', align: 'r' }],
+      items.map((i2) => [String(i2.seq), U.esc(i2.plan_no || ''), U.esc(i2.material_code || ''), U.esc(i2.name), U.esc(i2.spec || ''), U.esc(i2.unit), fmt(i2.qty)])
     )}
   </section>`;
   return page(ctx, U.docTypeName(d.type), '', body);
@@ -2373,6 +2393,7 @@ function exportXlsx(ctx) {
       { key: 'project_name', label: '工程', width: 18 },
       { key: 'major_name', label: '专业', width: 10 },
       { key: 'plan_no', label: '需求计划编号', width: 24 },
+      { key: 'material_code', label: '物料编码', width: 16 },
       { key: 'name', label: '物资名称', width: 26 },
       { key: 'spec', label: '规格型号', width: 30 },
       { key: 'tech_req', label: '技术要求', width: 20 },
@@ -2405,6 +2426,7 @@ function exportXlsx(ctx) {
       { key: 'major_name', label: '专业', width: 10 },
       { key: 'seq', label: '序号', width: 6, type: 'number' },
       { key: 'plan_no', label: '需求计划编号', width: 24 },
+      { key: 'material_code', label: '物料编码', width: 16 },
       { key: 'name', label: '物资名称', width: 26 },
       { key: 'spec', label: '规格型号', width: 30 },
       { key: 'tech_req', label: '技术要求', width: 20 },
@@ -2432,7 +2454,7 @@ function exportXlsx(ctx) {
     if (q) { where.push('(x.name LIKE ? OR x.spec LIKE ? OR x.plan_no LIKE ? OR x.material_code LIKE ? OR d.remark LIKE ?)'); args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`); }
     rows = all(
       `SELECT d.doc_no, d.doc_date, p.name AS project_name, t.name AS team_name, m.name AS major_name,
-              u.name AS maker, d.status, x.seq, x.plan_no, x.name, x.spec, x.tech_req, x.unit, x.qty
+              u.name AS maker, d.status, x.seq, x.plan_no, x.material_code, x.name, x.spec, x.tech_req, x.unit, x.qty
        FROM docs d JOIN doc_items x ON x.doc_id=d.id
        LEFT JOIN projects p ON p.id=d.project_id LEFT JOIN teams t ON t.id=d.team_id
        LEFT JOIN majors m ON m.id=d.major_id LEFT JOIN users u ON u.id=d.created_by
@@ -2447,6 +2469,7 @@ function exportXlsx(ctx) {
       { key: 'major_name', label: '专业', width: 10 },
       { key: 'seq', label: '序号', width: 6, type: 'number' },
       { key: 'plan_no', label: '需求计划编号', width: 22 },
+      { key: 'material_code', label: '物料编码', width: 16 },
       { key: 'name', label: '物资名称', width: 26 },
       { key: 'spec', label: '规格型号', width: 28 },
       { key: 'unit', label: '单位', width: 8 },
@@ -2463,6 +2486,7 @@ function exportXlsx(ctx) {
       { key: 'doc_date', label: '申请日期', width: 12 },
       { key: 'project_name', label: '项目', width: 16 },
       { key: 'plan_no', label: '需求计划编号', width: 26 },
+      { key: 'material_code', label: '物料编码', width: 16 },
       { key: 'name', label: '物资名称', width: 26 },
       { key: 'spec', label: '规格型号', width: 24 },
       { key: 'unit', label: '单位', width: 8 },
@@ -2485,6 +2509,7 @@ function exportXlsx(ctx) {
       { key: 'major_name', label: '专业', width: 10 },
       { key: 'team_name', label: '领料单位', width: 16 },
       { key: 'plan_no', label: '需求计划编号', width: 22 },
+      { key: 'material_code', label: '物料编码', width: 16 },
       { key: 'name', label: '物资名称', width: 26 },
       { key: 'spec', label: '规格型号', width: 28 },
       { key: 'unit', label: '单位', width: 8 },
