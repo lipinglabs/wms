@@ -783,7 +783,7 @@ function reqNewPage(ctx) {
       <input type="hidden" name="_ft" value="${idem.issue()}">
       <input type="file" name="file" id="plan-file" accept=".xlsx" class="vis-hidden" onchange="if(this.files.length)this.form.submit()">
     </form>` : ''}
-    <p class="muted">同一张领料单只能领一个专业的物资；「可申请」= 结存 − 其他已提交未出库领料单的占用量，防止超领。导出的 EXCEL 里只有「本次领用」和「系统编号」右侧的备注列可编辑；「系统编号」及其左侧是导入依据，请勿改动。</p>
+    <p class="muted">同一张领料单只能领一个专业的物资；「可申请」= 结存 − 其他已提交未出库领料单的占用量，防止超领。导出的 EXCEL 里，「本次领用」和「系统编号」右侧整片区域都可以自由填写；「系统编号」及其左侧是导入依据，请勿改动（其余列已锁定）。</p>
   </section>
   ${
     ready
@@ -915,11 +915,11 @@ function reqSave(ctx) {
 }
 
 
-/* 领料申请 Excel：可编辑区 = 「本次领用」列 + 「系统编号」右侧的备注列；
+/* 领料申请 Excel：可编辑区 = 「本次领用」列 + 「系统编号」右侧的全部列；
    其余（含系统编号本身）锁定。可筛选、排序、调行高列宽。
    「系统编号」是库存批次 id，导入时按它精确对应——同一物资拆成多行入库后，
    会出现「计划编号+名称+规格+单位」完全相同的多个批次，只靠这四列无法区分。
-   导入只读取「系统编号」及其左侧的列，右侧备注列仅供填写参考，不参与导入。 */
+   导入只读取「系统编号」及其左侧的列，右侧自由区仅供填写参考，不参与导入。 */
 function reqPlanExport(ctx) {
   const pid = Number(q1(ctx.query.project) || 0);
   const tid = Number(q1(ctx.query.team) || 0);
@@ -963,8 +963,10 @@ function reqPlanExport(ctx) {
     columns,
     rows,
     protectSheet: true,
-    /* 11=本次领用(K)；13/14=系统编号右侧的备注列(M/N)；系统编号(L)保持锁定 */
+    /* 11=本次领用(K)；13/14=备注(M/N)；系统编号(L)保持锁定 */
     unlockedCols: [11, 13, 14],
+    /* 「系统编号」右侧一直到最后列（XFD）整片可编辑：写列默认样式即可，不逐格生成 */
+    extraCols: [{ min: columns.length + 1, max: 16384, width: 12, style: 3 }],
     freezeHeader: true,
     validations: [
       {

@@ -105,9 +105,16 @@ function buildXlsx(opt) {
   const freezeHeader = opt.freezeHeader !== false;
   const protect = !!opt.protectSheet;
 
-  const cols = columns
-    .map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width || 14}" customWidth="1"/>`)
-    .join('');
+/* 列默认样式：style 指向 cellXfs 索引（3 = 未锁定）。
+   extraCols 用于把「某一列之后直到末列」整片区域设为可编辑——Excel 里整列取消锁定就是写列样式，
+   这样不必逐格生成，文件不会变大。 */
+  const cols =
+    columns
+      .map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width || 14}" customWidth="1"${c.style ? ` style="${c.style}"` : ''}/>`)
+      .join('') +
+    (opt.extraCols || [])
+      .map((c) => `<col min="${c.min}" max="${c.max}" width="${c.width || 10}" customWidth="1"${c.style ? ` style="${c.style}"` : ''}/>`)
+      .join('');
 
   const headCells = columns
     .map((c, i) => `<c r="${colName(i + 1)}1" s="1" t="inlineStr"><is><t>${esc(c.label)}</t></is></c>`)

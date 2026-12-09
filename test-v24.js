@@ -130,6 +130,7 @@ const HEAD = '序号\t工程名称\t物料编码\t物资名称\t规格型号\t�
   const sheetXml = zipEntry(buf, 'xl/worksheets/sheet1.xml');
   check('本次领用与备注列可编辑', /<c r="K2" s="3"/.test(sheetXml) && /<c r="M2" s="3"/.test(sheetXml) && /<c r="N2" s="3"/.test(sheetXml));
   check('系统编号列保持锁定', /<c r="L2" s="2"/.test(sheetXml) && /<c r="A2" s="2"/.test(sheetXml));
+  check('系统编号右侧整片列默认未锁定', /<col min="15" max="16384"[^>]*style="3"[^>]*\/>/.test(sheetXml), (sheetXml.match(/<col min="1[3-9]"[^>]*\/>/) || [''])[0]);
   check('数量验证落在 K 列', /AND\(K2&gt;=0,K2&lt;=J2\)/.test(sheetXml));
 
   /* 7. 导入：右侧备注列自由填写不影响导入 */
