@@ -15,7 +15,7 @@ small{color:var(--muted);font-weight:400}
 .shell{display:flex;min-height:100vh;max-width:1400px;margin:0 auto}
 .shell.wide{max-width:1720px}
 .sidebar{width:210px;flex:0 0 210px;background:#1e2633;color:#cbd3df;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
-.brand{display:flex;gap:10px;align-items:center;height:var(--head-h);padding:0 16px;border-bottom:1px solid rgba(255,255,255,.08)}
+.brand{display:flex;gap:10px;align-items:center;height:var(--head-h);padding:0 16px;border-bottom:0}
 .brand-mark{width:38px;height:38px;flex:0 0 38px;border-radius:10px;background:#fff;display:grid;place-items:center;color:#fff;font-weight:700;overflow:hidden;padding:2px}
 .brand-mark img{width:100%;height:100%;object-fit:contain;display:block;border-radius:6px}
 .brand b{display:block;color:#fff;font-size:14px;letter-spacing:.5px}
@@ -32,7 +32,7 @@ nav{padding:6px 8px;overflow:auto;flex:1}
 .me-links{display:flex;gap:12px;align-items:center}
 
 .main{flex:1;min-width:0;display:flex;flex-direction:column}
-.topbar{display:flex;align-items:center;justify-content:space-between;height:var(--head-h);padding:0 24px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.topbar{display:flex;align-items:center;justify-content:space-between;height:var(--head-h);padding:0 24px;background:#fff;border-bottom:0;position:sticky;top:0;z-index:5}
 .topbar h1{font-size:17px;margin:0;font-weight:600}
 .topbar-right{display:flex;align-items:center;gap:12px;font-size:12.5px;color:var(--muted)}
 .wx{display:inline-flex;align-items:center;gap:12px;padding:7px 16px 7px 13px;border-radius:15px;cursor:pointer;line-height:1;white-space:nowrap;

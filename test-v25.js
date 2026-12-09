@@ -104,6 +104,8 @@ const ymd = (offset) => new Date(Date.now() + offset * 86400000).toLocaleDateStr
   check('样式表定义统一头部高度', /--head-h:\s*84px/.test(css));
   check('品牌区使用统一头部高度', /\.brand\{[^}]*height:var\(--head-h\)/.test(css));
   check('标题栏使用统一头部高度', /\.topbar\{[^}]*height:var\(--head-h\)/.test(css));
+  check('品牌区无分隔线', /\.brand\{[^}]*border-bottom:0/.test(css));
+  check('标题栏无分隔线', /\.topbar\{[^}]*border-bottom:0/.test(css));
 
   console.log(`\n合计 ${pass + fail} 项：通过 ${pass}，失败 ${fail}`);
   process.exit(fail ? 1 : 0);
