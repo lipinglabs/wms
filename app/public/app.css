@@ -370,3 +370,8 @@ table.items td .sub{font-size:12px;color:var(--muted)}
 .pm-panel[hidden]{display:none}
 .pm-col-h .mini{padding:2px 8px;font-size:12px;line-height:1.4}
 .vis-hidden{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+
+/* 批量勾选工具条（领用登记 / 出库 / 退料） */
+.pick-ops{display:flex;align-items:center;gap:12px;padding:6px 2px 8px;font-size:13px;color:#4a5260;flex-wrap:wrap}
+.pick-ops .inl{margin:0}
+.pick-ops .btn.mini{padding:4px 10px}

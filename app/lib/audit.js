@@ -8,6 +8,7 @@ const RULES = [
   { re: /^\/in\/create$/, action: 'in.create', name: '导入入库单' },
   { re: /^\/in\/(\d+)\/submit$/, action: 'in.submit', name: '提交入库单', doc: 1 },
   { re: /^\/in\/(\d+)\/void$/, action: 'in.void', name: '作废入库单', doc: 1 },
+  { re: /^\/in\/(\d+)\/delete$/, action: 'in.delete', name: '删除入库单', doc: 1 },
   { re: /^\/req\/save$/, action: 'req.create', name: '生成领料单' },
   { re: /^\/req\/(\d+)\/submit$/, action: 'req.submit', name: '提交领料单', doc: 1 },
   { re: /^\/req\/(\d+)\/withdraw$/, action: 'req.withdraw', name: '撤回领料单', doc: 1 },

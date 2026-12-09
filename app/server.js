@@ -166,6 +166,7 @@ const ROUTES = [
   { m: 'GET', p: /^\/in\/(\d+)$/, h: (c, m) => R.inDetail(c, Number(m[1])), perm: 'in.view' },
   { m: 'POST', p: /^\/in\/(\d+)\/submit$/, h: (c, m) => R.inSubmit(c, Number(m[1])), perm: 'in.create' },
   { m: 'POST', p: /^\/in\/(\d+)\/void$/, h: (c, m) => R.inVoid(c, Number(m[1])), perm: 'in.view' },
+  { m: 'POST', p: /^\/in\/(\d+)\/delete$/, h: (c, m) => R.inDelete(c, Number(m[1])), perm: ['doc.admin', 'in.create'] },
 
   { m: 'GET', p: /^\/req\/new$/, h: R.reqNewPage, perm: 'req.create' },
   { m: 'POST', p: /^\/req\/save$/, h: R.reqSave, perm: 'req.create' },

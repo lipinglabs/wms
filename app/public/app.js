@@ -740,3 +740,46 @@
     p.addEventListener('change', function () { apply(f); });
   });
 })();
+
+/* 批量勾选：领用登记 / 出库 / 退料页的「全部勾选」「全部取消」
+   只作用于当前可见行（关键字筛选隐藏的行不动），并实时显示勾选数量 */
+(function () {
+  var all = document.querySelector('[data-pick-all]');
+  var none = document.querySelector('[data-pick-none]');
+  if (!all && !none) return;
+  var countEl = document.querySelector('[data-pick-count]');
+  function boxes() {
+    return [].slice.call(document.querySelectorAll('input[name="pick"]')).filter(function (b) {
+      var tr = b.closest('tr');
+      return !tr || tr.offsetParent !== null;
+    });
+  }
+  function sync() {
+    var list = boxes();
+    var checked = list.filter(function (b) { return b.checked; }).length;
+    if (all) {
+      all.checked = list.length > 0 && checked === list.length;
+      all.indeterminate = checked > 0 && checked < list.length;
+    }
+    if (countEl) countEl.textContent = list.length ? '已勾选 ' + checked + ' / ' + list.length : '';
+  }
+  if (all) {
+    all.addEventListener('change', function () {
+      boxes().forEach(function (b) { b.checked = all.checked; });
+      sync();
+    });
+  }
+  if (none) {
+    none.addEventListener('click', function () {
+      boxes().forEach(function (b) { b.checked = false; });
+      if (all) { all.checked = false; all.indeterminate = false; }
+      sync();
+    });
+  }
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.name === 'pick') sync();
+  });
+  var kw = document.getElementById('kw');
+  if (kw) kw.addEventListener('input', function () { setTimeout(sync, 0); });
+  sync();
+})();

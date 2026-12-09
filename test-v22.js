@@ -71,9 +71,9 @@ const HEAD = '序号\t工程名称\t物资名称\t规格型号\t技术要求\t�
   };
   const rows2 = await exp();
   check('库存生成 2 个独立批次', rows2.length === 3, JSON.stringify(rows2));
-  const ids = rows2.slice(1).map((r) => String(r[10] || ''));
+  const ids = rows2.slice(1).map((r) => String(r[11] || ''));
   check('两行系统编号不同', !!ids[0] && !!ids[1] && ids[0] !== ids[1], ids.join(','));
-  check('表头含系统编号', rows2[0][10] === '系统编号', rows2[0].join('|'));
+  check('表头含系统编号', rows2[0][11] === '系统编号', rows2[0].join('|'));
 
   /* 3. 分批再次导入同一键：允许，并提示此前已入库 */
   const r3 = await post([`1\t公司公用\t${name}\tDN20\tGB\t个\t1\t${plan}`], '2026-12-10');
@@ -111,11 +111,11 @@ const HEAD = '序号\t工程名称\t物资名称\t规格型号\t技术要求\t�
   await a(`/req/${reqId}/submit`, { method: 'POST', form: {} });
 
   const rows8 = await exp();
-  const rowOf = (id) => rows8.slice(1).find((r) => String(r[10]) === String(id)) || [];
-  check('占用落在被填的那一行', Number(rowOf(ids[1])[7]) === 1 && Number(rowOf(ids[0])[7]) === 0, JSON.stringify(rows8.slice(1).map((r) => [r[10], r[7]])));
+  const rowOf = (id) => rows8.slice(1).find((r) => String(r[11]) === String(id)) || [];
+  check('占用落在被填的那一行', Number(rowOf(ids[1])[8]) === 1 && Number(rowOf(ids[0])[8]) === 0, JSON.stringify(rows8.slice(1).map((r) => [r[11], r[8]])));
 
   /* 6. 旧版导出（无系统编号列）遇到同键多条：明确要求重新导出 */
-  const oldHeader = header.slice(0, 10);
+  const oldHeader = header.slice(0, 11);
   const oldRecs = rows8.slice(1).map((r) => Object.fromEntries(oldHeader.map((h, i) => [h, r[i] || ''])));
   oldRecs[0]['本次领用'] = '1';
   const bufOld = buildXlsx({ sheetName: '领料申请', columns: oldHeader.map((h) => ({ key: h, label: h, width: 16 })), rows: oldRecs });

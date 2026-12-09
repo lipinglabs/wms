@@ -558,6 +558,7 @@ function inDetail(ctx, id) {
     <div class="form-actions">
       ${d.status === 'draft' && can(ctx.user, 'in.create') ? `<form method="post" action="/in/${d.id}/submit" onsubmit="return confirm('提交后库存立即增加且不可修改，确定提交？')"><button class="btn primary">提交入库</button></form>` : ''}
       ${d.status === 'submitted' && can(ctx.user, 'doc.admin') ? `<form method="post" action="/in/${d.id}/void" onsubmit="return confirm('作废将扣回本单库存，确定？')"><button class="btn danger">作废</button></form>` : ''}
+      ${canDeleteIn(ctx.user, d) ? `<form method="post" action="/in/${d.id}/delete" onsubmit="return confirm('删除后不可恢复，确定删除这张保存中的入库单？')"><button class="btn danger">删除</button></form>` : ''}
       <a class="btn" href="/in/list">返回列表</a>
     </div>
   </section>
@@ -616,6 +617,27 @@ function inVoid(ctx, id) {
     run("UPDATE docs SET status='void', modified_by=?, modified_at=? WHERE id=?", ctx.user.id, now(), id);
   });
   return ctx.flash('/in/' + id, '已作废，库存已扣回');
+}
+
+/* 删除保存中的入库单：管理员可删任意，有入库权限的人只能删自己创建的；
+   已提交的必须先作废，有库存流水的拒绝删除 */
+const canDeleteIn = (u, d) =>
+  !!d && d.type === 'IN' && d.status === 'draft' &&
+  (can(u, 'doc.admin') || (can(u, 'in.create') && Number(d.created_by) === Number(u.id)));
+
+function inDelete(ctx, id) {
+  const d = one("SELECT * FROM docs WHERE id=? AND type='IN'", id);
+  if (!d) return err(ctx, '单据不存在', '/in/list');
+  if (d.status !== 'draft') return err(ctx, '只有保存状态的入库单可以删除；已提交的请先作废', '/in/' + id);
+  if (!canDeleteIn(ctx.user, d)) return err(ctx, '只能删除自己创建的保存单据', '/in/' + id);
+  const moved = one('SELECT COUNT(*) n FROM stock_moves WHERE doc_id=?', id).n;
+  if (moved > 0) return err(ctx, '这张单已有库存流水，不能删除', '/in/' + id);
+  inTx(() => {
+    run('DELETE FROM doc_items WHERE doc_id=?', id);
+    run('DELETE FROM form_tokens WHERE doc_id=?', id);
+    run('DELETE FROM docs WHERE id=?', id);
+  });
+  return ctx.flash('/in/list', `已删除入库单 ${d.doc_no}`);
 }
 
 function inList(ctx) {
@@ -678,7 +700,7 @@ function inList(ctx) {
         U.esc(d.maker || ''),
         U.esc(d.remark || ''),
         U.statusBadge(d.status),
-        `<a class="mini" href="/in/${d.id}">查看</a>`,
+        `<a class="mini" href="/in/${d.id}">查看</a>${canDeleteIn(ctx.user, d) ? ` <form method="post" action="/in/${d.id}/delete" class="inline-del" onsubmit='return confirm("删除后不可恢复，确定删除这张保存中的入库单？")'><button type="submit" class="mini danger">删除</button></form>` : ''}`,
       ];
     }),
     { empty: '没有符合条件的入库单' }
@@ -761,7 +783,7 @@ function reqNewPage(ctx) {
       <input type="hidden" name="_ft" value="${idem.issue()}">
       <input type="file" name="file" id="plan-file" accept=".xlsx" class="vis-hidden" onchange="if(this.files.length)this.form.submit()">
     </form>` : ''}
-    <p class="muted">同一张领料单只能领一个专业的物资；「可申请」= 结存 − 其他已提交未出库领料单的占用量，防止超领。导出的 EXCEL 末列「系统编号」是导入时精确对应库存批次用的，请勿删除或修改。</p>
+    <p class="muted">同一张领料单只能领一个专业的物资；「可申请」= 结存 − 其他已提交未出库领料单的占用量，防止超领。导出的 EXCEL 里只有「本次领用」和「系统编号」右侧的备注列可编辑；「系统编号」及其左侧是导入依据，请勿改动。</p>
   </section>
   ${
     ready
@@ -774,6 +796,11 @@ function reqNewPage(ctx) {
       <div class="kw-box">
         <input type="search" id="kw" placeholder="输入关键字筛选：物资名称 / 规格 / 计划编号" autocomplete="off">
         <span class="hint" id="kw-hint"></span>
+      </div>
+      <div class="pick-ops">
+        <label class="inl"><input type="checkbox" data-pick-all> 全部勾选</label>
+        <button type="button" class="btn mini ghost" data-pick-none>全部取消</button>
+        <span class="hint" data-pick-count></span>
       </div>
       ${U.table(
         [{ label: '选择' }, { label: '需求计划编号', width: '132px' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '到货日期' }, { label: '到货数量', align: 'r' }, { label: '出库明细' }, { label: '结存', align: 'r' }, { label: '已申请待出库', align: 'r' }, { label: '可申请', align: 'r' }, { label: '本次领用', align: 'r' }],
@@ -888,9 +915,11 @@ function reqSave(ctx) {
 }
 
 
-/* 领料申请 Excel：仅「本次领用」列可编辑，其余锁定；可筛选、排序、调行高列宽。
-   末列「系统编号」是库存批次 id，导入时按它精确对应——同一物资拆成多行入库后，
-   会出现「计划编号+名称+规格+单位」完全相同的多个批次，只靠这四列无法区分。 */
+/* 领料申请 Excel：可编辑区 = 「本次领用」列 + 「系统编号」右侧的备注列；
+   其余（含系统编号本身）锁定。可筛选、排序、调行高列宽。
+   「系统编号」是库存批次 id，导入时按它精确对应——同一物资拆成多行入库后，
+   会出现「计划编号+名称+规格+单位」完全相同的多个批次，只靠这四列无法区分。
+   导入只读取「系统编号」及其左侧的列，右侧备注列仅供填写参考，不参与导入。 */
 function reqPlanExport(ctx) {
   const pid = Number(q1(ctx.query.project) || 0);
   const tid = Number(q1(ctx.query.team) || 0);
@@ -915,6 +944,7 @@ function reqPlanExport(ctx) {
   }
   const columns = [
     { key: 'plan_no', label: '需求计划编号', width: 20 },
+    { key: 'material_code', label: '物料编码', width: 16 },
     { key: 'name', label: '物资名称', width: 26 },
     { key: 'spec', label: '规格型号', width: 30 },
     { key: 'unit', label: '单位', width: 8 },
@@ -925,18 +955,21 @@ function reqPlanExport(ctx) {
     { key: 'avail', label: '可申请', width: 10, type: 'number' },
     { key: 'req_qty', label: '本次领用', width: 12, type: 'number' },
     { key: 'id', label: '系统编号', width: 10 },
+    { key: 'note1', label: '备注', width: 18 },
+    { key: 'note2', label: '备注2', width: 14 },
   ];
   const buf = buildXlsx({
     sheetName: '领料申请',
     columns,
     rows,
     protectSheet: true,
-    unlockedCols: [10],
+    /* 11=本次领用(K)；13/14=系统编号右侧的备注列(M/N)；系统编号(L)保持锁定 */
+    unlockedCols: [11, 13, 14],
     freezeHeader: true,
     validations: [
       {
-        sqref: `J2:J${Math.max(2, rows.length + 1)}`,
-        formula: 'AND(J2>=0,J2<=I2)',
+        sqref: `K2:K${Math.max(2, rows.length + 1)}`,
+        formula: 'AND(K2>=0,K2<=J2)',
         title: '数量超限',
         message: '本次领用必须是数字，且不能大于「可申请」',
       },
@@ -973,7 +1006,10 @@ function reqImportPlan(ctx) {
     return err(ctx, '无法读取这个 Excel：' + (e.message || e), back);
   }
   if (!rows.length) return err(ctx, 'Excel 是空的', back);
-  const header = rows[0].map((h) => String(h || '').replace(/\s/g, ''));
+  const headerAll = rows[0].map((h) => String(h || '').replace(/\s/g, ''));
+  /* 导入只读取「系统编号」及其左侧的列；右侧的备注列是自由填写区，不参与导入 */
+  const sysAt = headerAll.findIndex((h) => h.includes('系统编号'));
+  const header = sysAt >= 0 ? headerAll.slice(0, sysAt + 1) : headerAll;
   const idxOf = (...names) => header.findIndex((h) => names.some((n) => h.includes(n)));
   const ci = {
     plan: idxOf('需求计划编号', '计划编号'),
@@ -1743,6 +1779,11 @@ function outPickPage(ctx, reqId) {
     <form method="post" action="/out/save">
       <input type="hidden" name="req_id" value="${d.id}">
       <input type="hidden" name="_ft" value="${idem.issue()}">
+      <div class="pick-ops">
+        <label class="inl"><input type="checkbox" data-pick-all> 全部勾选</label>
+        <button type="button" class="btn mini ghost" data-pick-none>全部取消</button>
+        <span class="hint" data-pick-count></span>
+      </div>
       ${U.table(
         [{ label: '勾选' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '申请', align: 'r' }, { label: '已出', align: 'r' }, { label: '待出', align: 'r' }, { label: '结存', align: 'r' }, { label: '本次出库', align: 'r' }],
         lines.map((i2) => [
@@ -1966,6 +2007,11 @@ function retPickPage(ctx, reqId) {
     <form method="post" action="/ret/save">
       <input type="hidden" name="req_id" value="${d.id}">
       <input type="hidden" name="_ft" value="${idem.issue()}">
+      <div class="pick-ops">
+        <label class="inl"><input type="checkbox" data-pick-all> 全部勾选</label>
+        <button type="button" class="btn mini ghost" data-pick-none>全部取消</button>
+        <span class="hint" data-pick-count></span>
+      </div>
       ${U.table(
         [{ label: '勾选' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '已出库', align: 'r' }, { label: '已退', align: 'r' }, { label: '可退', align: 'r' }, { label: '本次退料', align: 'r' }],
         lines.map((i2) => [
@@ -3391,7 +3437,7 @@ function savePassword(ctx) {
 
 module.exports = {
   loginPage, handleLogin, dashboard,
-  inNewPage, inCreate, inDetail, inSubmit, inVoid, inList, inItemsPage, inTemplate,
+  inNewPage, inCreate, inDetail, inSubmit, inVoid, inDelete, inList, inItemsPage, inTemplate,
   reqNewPage, reqSave, reqPlanExport, reqImportPlan, reqDetail, reqSubmit, reqWithdraw, reqDelete, reqPrint, reqFormPreview, reqList, reqItemsPage,
   reqCloseLine, reqCloseRest, reqUnclose,
   outNewPage, outPickPage, outSave, outList, outItemsPage, outVoid,
