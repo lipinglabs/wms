@@ -65,13 +65,13 @@ const loc = (r) => decodeURIComponent(r.headers.get('location') || '');
   html = await text(r);
   log(html.includes('6.4不锈钢管') && html.includes('镀锌角钢'), '库存出现 3 条');
 
-  // 重复导入应被拒
+  // 重复导入不再拦截：生成保存状态的入库单，并提示哪些行此前已入库
   r = await req('/in/create', {
     method: 'POST',
     form: { project_id: 1, major_id: 1, arrival_date: '2026-11-03', text: paste },
   });
-  html = await text(r);
-  log(r.status === 200 && html.includes('不能重复导入'), '重复导入被拦截');
+  const dupLoc = loc(r);
+  log(r.status === 302 && /\/in\/\d+/.test(dupLoc) && dupLoc.includes('此前已入库'), '重复导入不再拦截，仅提示', dupLoc.slice(0, 140));
 
   // 领用
   r = await req('/req/new?project=1&team=1&major=1');

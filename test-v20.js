@@ -81,7 +81,7 @@ function zipEntry(buf, suffix) {
   check('导出返回 xlsx', r1.status === 200 && /spreadsheetml/.test(r1.headers.get('content-type') || ''));
   const buf1 = Buffer.from(await r1.arrayBuffer());
   const rows1 = parseXlsx(buf1);
-  check('表头与页面一致', rows1[0].join('|') === ['需求计划编号', '物资名称', '规格型号', '单位', '到货日期', '到货数量', '结存', '已申请待出库', '可申请', '本次领用'].join('|'), rows1[0].join('|'));
+  check('表头与页面一致', rows1[0].join('|') === ['需求计划编号', '物资名称', '规格型号', '单位', '到货日期', '到货数量', '结存', '已申请待出库', '可申请', '本次领用', '系统编号'].join('|'), rows1[0].join('|'));
   check('关键字筛选生效', rows1.length === 2 && rows1[1][1] === nameA, JSON.stringify(rows1.slice(1)));
   check('本次领用初始为空', rows1[1][9] === '');
 
@@ -90,7 +90,7 @@ function zipEntry(buf, suffix) {
   check('工作表已保护', /<sheetProtection /.test(sheetXml) && /sheet="1"/.test(sheetXml));
   check('允许筛选与排序', /autoFilter="0"/.test(sheetXml) && /sort="0"/.test(sheetXml));
   check('允许调整行高列宽', /formatColumns="0"/.test(sheetXml) && /formatRows="0"/.test(sheetXml));
-  check('仅最后一列未锁定', /<protection locked="0"\/>/.test(stylesXml) && /<c r="J2" s="3"/.test(sheetXml) && /<c r="A2" s="2"/.test(sheetXml));
+  check('仅本次领用列未锁定', /<protection locked="0"\/>/.test(stylesXml) && /<c r="J2" s="3"/.test(sheetXml) && /<c r="A2" s="2"/.test(sheetXml) && /<c r="K2" s="2"/.test(sheetXml));
   check('有数量上限验证', /<dataValidation /.test(sheetXml) && /AND\(J2&gt;=0,J2&lt;=I2\)/.test(sheetXml));
 
   /* 构造导入文件：A 领 3 */

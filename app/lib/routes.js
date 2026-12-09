@@ -425,7 +425,7 @@ function inNewPage(ctx) {
   ${msgBar(ctx)}
   <section class="panel">
     <h2>入库登记</h2>
-    <p class="muted">一次导入生成一张入库单；一批只能是同一个工程、同一个专业。工程名称必须与所选工程一致，否则整批失败。</p>
+    <p class="muted">一次导入生成一张入库单；一批只能是同一个工程、同一个专业。工程名称必须与所选工程一致，否则整批失败。同一物资（计划编号 + 名称 + 规格 + 单位相同）可以拆成多行分别填数量，每一行都会单独成为一个库存批次；系统只提示「此前已入库」的行，不再拦截。</p>
     <form method="post" action="/in/create" enctype="multipart/form-data" class="form-grid">
       <input type="hidden" name="_ft" value="${idem.issue()}">
       ${U.field('工程', projSelect(ctx, 'project_id', '', { required: true }), { req: 1 })}
@@ -471,20 +471,19 @@ function inCreate(ctx) {
   if (!rows.length) return err(ctx, '没有解析到任何数据行', '/in/new');
 
   const errors = [];
-  const seen = new Set();
+  const warns = [];
   for (const r of rows) {
     if (r.project && r.project !== project.name) errors.push(`第 ${r.row} 行：工程名称「${r.project}」与本单所选工程「${project.name}」不一致`);
     if (!r.name) errors.push(`第 ${r.row} 行：物资名称不能为空`);
     if (!r.unit) errors.push(`第 ${r.row} 行：单位不能为空`);
     if (!r.qty || r.qty <= 0) errors.push(`第 ${r.row} 行：数量必须是大于 0 的数字（当前「${r.qtyRaw}」）`);
-    const key = [r.plan, r.name, r.spec, r.unit].join('|');
-    if (seen.has(key)) errors.push(`第 ${r.row} 行：与文件内前面的行重复（计划编号+物资+规格+单位相同）`);
-    seen.add(key);
+    /* 「计划编号 + 物资 + 规格 + 单位」相同不再拦截：同一批货拆成多行、或分批到货都属于正常业务，
+       每一行都会独立生成一个库存批次。此处只做提示，是否为重复录入由制单人在提交前人工核对。 */
     const dup = one(
       `SELECT id FROM stock_items WHERE project_id=? AND IFNULL(plan_no,'')=IFNULL(?,'') AND name=? AND IFNULL(spec,'')=IFNULL(?,'') AND unit=? AND active=1`,
       projectId, r.plan || '', r.name, r.spec || '', r.unit
     );
-    if (dup) errors.push(`第 ${r.row} 行：该计划编号下「${r.name} ${r.spec || ''}」已入库，不能重复导入`);
+    if (dup) warns.push(`第 ${r.row} 行「${r.name}${r.spec ? ' ' + r.spec : ''}」`);
   }
   if (errors.length) {
     const body = `
@@ -516,7 +515,10 @@ function inCreate(ctx) {
       docId, i + 1, row.plan || '', row.code || '', row.name, row.spec || '', row.tech || '', row.unit, row.qty
     );
   });
-  return ctx.flash('/in/' + docId, `已生成入库单 ${docNo}，共 ${rows.length} 行，确认无误后点提交`);
+  const warnTip = warns.length
+    ? `；注意：有 ${warns.length} 行此前已入库（${warns.slice(0, 3).join('、')}${warns.length > 3 ? ' 等' : ''}），如属分批到货请核对数量后再提交`
+    : '';
+  return ctx.flash('/in/' + docId, `已生成入库单 ${docNo}，共 ${rows.length} 行${warnTip}，确认无误后点提交`);
 }
 
 function inDetail(ctx, id) {
@@ -738,7 +740,7 @@ function reqNewPage(ctx) {
       <input type="hidden" name="_ft" value="${idem.issue()}">
       <input type="file" name="file" id="plan-file" accept=".xlsx" class="vis-hidden" onchange="if(this.files.length)this.form.submit()">
     </form>` : ''}
-    <p class="muted">同一张领料单只能领一个专业的物资；「可申请」= 结存 − 其他已提交未出库领料单的占用量，防止超领。</p>
+    <p class="muted">同一张领料单只能领一个专业的物资；「可申请」= 结存 − 其他已提交未出库领料单的占用量，防止超领。导出的 EXCEL 末列「系统编号」是导入时精确对应库存批次用的，请勿删除或修改。</p>
   </section>
   ${
     ready
@@ -861,7 +863,9 @@ function reqSave(ctx) {
 }
 
 
-/* 领料申请 Excel：仅最后一列「本次领用」可编辑，其余锁定；可筛选、排序、调行高列宽 */
+/* 领料申请 Excel：仅「本次领用」列可编辑，其余锁定；可筛选、排序、调行高列宽。
+   末列「系统编号」是库存批次 id，导入时按它精确对应——同一物资拆成多行入库后，
+   会出现「计划编号+名称+规格+单位」完全相同的多个批次，只靠这四列无法区分。 */
 function reqPlanExport(ctx) {
   const pid = Number(q1(ctx.query.project) || 0);
   const tid = Number(q1(ctx.query.team) || 0);
@@ -895,6 +899,7 @@ function reqPlanExport(ctx) {
     { key: 'pend', label: '已申请待出库', width: 14, type: 'number' },
     { key: 'avail', label: '可申请', width: 10, type: 'number' },
     { key: 'req_qty', label: '本次领用', width: 12, type: 'number' },
+    { key: 'id', label: '系统编号', width: 10 },
   ];
   const buf = buildXlsx({
     sheetName: '领料申请',
@@ -952,11 +957,13 @@ function reqImportPlan(ctx) {
     unit: idxOf('单位'),
     qty: idxOf('本次领用'),
     avail: idxOf('可申请'),
+    id: idxOf('系统编号'),
   };
   if (ci.qty < 0) return err(ctx, '表头缺少「本次领用」列，请使用系统导出的 Excel', back);
   if (ci.name < 0 || ci.unit < 0) return err(ctx, '表头与系统导出的 Excel 不一致', back);
 
   const items = all('SELECT * FROM stock_items WHERE project_id=? AND major_id=? AND active=1', pid, mid);
+  const byId = new Map(items.map((it) => [Number(it.id), it]));
   const keyOf = (plan, name, spec, unit) => [String(plan || ''), String(name || ''), String(spec || ''), String(unit || '')].join('\u0001');
   const byKey = new Map();
   const dupKey = new Set();
@@ -977,19 +984,30 @@ function reqImportPlan(ctx) {
     const name = String(r[ci.name] == null ? '' : r[ci.name]).trim();
     const spec = ci.spec >= 0 ? String(r[ci.spec] == null ? '' : r[ci.spec]).trim() : '';
     const unit = String(r[ci.unit] == null ? '' : r[ci.unit]).trim();
+    const idRaw = ci.id >= 0 ? String(r[ci.id] == null ? '' : r[ci.id]).trim() : '';
     if (!Number.isFinite(qty) || qty <= 0) {
       problems.push(`第 ${i + 1} 行：本次领用必须是大于 0 的数字`);
       continue;
     }
-    const k = keyOf(plan, name, spec, unit);
-    if (dupKey.has(k)) {
-      problems.push(`第 ${i + 1} 行：「${name}」在系统里有多条相同记录，无法自动对应`);
-      continue;
-    }
-    const item = byKey.get(k);
-    if (!item) {
-      problems.push(`第 ${i + 1} 行：在本工程本专业找不到「${name} ${spec}」，可能表格被改过`);
-      continue;
+    let item = null;
+    if (idRaw) {
+      /* 新版导出带「系统编号」，按批次 id 精确对应，排序或筛选都不会错位 */
+      item = byId.get(Number(idRaw)) || null;
+      if (!item) {
+        problems.push(`第 ${i + 1} 行：系统编号 ${idRaw} 在本工程本专业找不到对应物资，请重新导出 EXCEL`);
+        continue;
+      }
+    } else {
+      const k = keyOf(plan, name, spec, unit);
+      if (dupKey.has(k)) {
+        problems.push(`第 ${i + 1} 行：「${name}」在本工程本专业有多条相同记录（同一物资分多行入库），无法自动对应，请重新导出 EXCEL 后再导入`);
+        continue;
+      }
+      item = byKey.get(k) || null;
+      if (!item) {
+        problems.push(`第 ${i + 1} 行：在本工程本专业找不到「${name} ${spec}」，可能表格被改过`);
+        continue;
+      }
     }
     const avail = Number(balanceOf(item.id)) - Number(pendingOf(item.id, 0));
     if (qty > avail + 1e-9) {
