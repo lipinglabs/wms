@@ -1,6 +1,6 @@
 'use strict';
 const crypto = require('node:crypto');
-const { all, one, run, now, today, STATUS, projectScope, nextDocNo, STOCK_SQL } = require('./db');
+const { db, all, one, run, now, today, STATUS, projectScope, nextDocNo, STOCK_SQL } = require('./db');
 const { can, PERM_KEYS, PERM_LABELS, PERM_GROUPS, hashPassword, verifyPassword, createSession, setSessionGeo } = require('./auth');
 const geo = require('./geo');
 const U = require('./ui');
@@ -28,6 +28,20 @@ const toNum = (v) => {
 const fmt = (v) => U.num(v);
 const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
 const err = (ctx, msg, back) => ctx.flash(back, msg, 'err');
+
+/* 批量写库统一走单事务：逐行提交 = 逐行 fsync，机械盘上几千行会把 Node 单线程堵死，
+   期间所有请求（含登录页）都无响应。事务内一次提交，几千行也在一秒内完成。 */
+function inTx(fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const out = fn();
+    db.exec('COMMIT');
+    return out;
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch {}
+    throw e;
+  }
+}
 
 /* 当前用户可见工程 → 已配置的专业/队伍，供前端做下拉联动 */
 function buildScopeMap(user) {
@@ -501,19 +515,22 @@ function inCreate(ctx) {
   if (!tk.fresh) return ctx.flash(tk.doc_id ? '/in/' + tk.doc_id : '/in/list', '这份表单刚才已提交过，未重复生成入库单');
 
   const docNo = nextDocNo('IN', projectId);
-  const r = run(
-    `INSERT INTO docs(doc_no,type,doc_date,project_id,major_id,status,remark,created_by,created_at)
-     VALUES(?,?,?,?,?,'draft',?,?,?)`,
-    docNo, 'IN', arrival, projectId, majorId, String(b.remark || ''), ctx.user.id, now()
-  );
-  const docId = Number(r.lastInsertRowid);
-  idem.bind(b._ft, docId);
-  rows.forEach((row, i) => {
-    run(
-      `INSERT INTO doc_items(doc_id,seq,plan_no,material_code,name,spec,tech_req,unit,qty)
-       VALUES(?,?,?,?,?,?,?,?,?)`,
-      docId, i + 1, row.plan || '', row.code || '', row.name, row.spec || '', row.tech || '', row.unit, row.qty
+  const docId = inTx(() => {
+    const r = run(
+      `INSERT INTO docs(doc_no,type,doc_date,project_id,major_id,status,remark,created_by,created_at)
+       VALUES(?,?,?,?,?,'draft',?,?,?)`,
+      docNo, 'IN', arrival, projectId, majorId, String(b.remark || ''), ctx.user.id, now()
     );
+    const id = Number(r.lastInsertRowid);
+    idem.bind(b._ft, id);
+    rows.forEach((row, i) => {
+      run(
+        `INSERT INTO doc_items(doc_id,seq,plan_no,material_code,name,spec,tech_req,unit,qty)
+         VALUES(?,?,?,?,?,?,?,?,?)`,
+        id, i + 1, row.plan || '', row.code || '', row.name, row.spec || '', row.tech || '', row.unit, row.qty
+      );
+    });
+    return id;
   });
   const warnTip = warns.length
     ? `；注意：有 ${warns.length} 行此前已入库（${warns.slice(0, 3).join('、')}${warns.length > 3 ? ' 等' : ''}），如属分批到货请核对数量后再提交`
@@ -561,21 +578,23 @@ function inSubmit(ctx, id) {
   const items = docItems(id);
   if (!items.length) return err(ctx, '单据没有明细', '/in/' + id);
   const t = now();
-  for (const it of items) {
-    const r = run(
-      `INSERT INTO stock_items(project_id,major_id,plan_no,material_code,name,spec,tech_req,unit,arrival_date,seq,doc_id,active,created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?)`,
-      d.project_id, d.major_id, it.plan_no || '', it.material_code || '', it.name, it.spec || '', it.tech_req || '', it.unit,
-      d.doc_date, it.seq, d.id, t
-    );
-    const itemId = Number(r.lastInsertRowid);
-    run('UPDATE doc_items SET stock_item_id = ? WHERE id = ?', itemId, it.id);
-    run(
-      'INSERT INTO stock_moves(item_id,doc_id,doc_type,qty,doc_date,user_id,created_at) VALUES(?,?,?,?,?,?,?)',
-      itemId, d.id, 'IN', it.qty, d.doc_date, ctx.user.id, t
-    );
-  }
-  run("UPDATE docs SET status='submitted', submitted_at=? WHERE id=?", t, id);
+  inTx(() => {
+    for (const it of items) {
+      const r = run(
+        `INSERT INTO stock_items(project_id,major_id,plan_no,material_code,name,spec,tech_req,unit,arrival_date,seq,doc_id,active,created_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?)`,
+        d.project_id, d.major_id, it.plan_no || '', it.material_code || '', it.name, it.spec || '', it.tech_req || '', it.unit,
+        d.doc_date, it.seq, d.id, t
+      );
+      const itemId = Number(r.lastInsertRowid);
+      run('UPDATE doc_items SET stock_item_id = ? WHERE id = ?', itemId, it.id);
+      run(
+        'INSERT INTO stock_moves(item_id,doc_id,doc_type,qty,doc_date,user_id,created_at) VALUES(?,?,?,?,?,?,?)',
+        itemId, d.id, 'IN', it.qty, d.doc_date, ctx.user.id, t
+      );
+    }
+    run("UPDATE docs SET status='submitted', submitted_at=? WHERE id=?", t, id);
+  });
   return ctx.flash('/in/' + id, '已提交，库存已增加');
 }
 
@@ -589,11 +608,13 @@ function inVoid(ctx, id) {
     const bal = balanceOf(it.stock_item_id);
     if (Math.abs(Number(bal) - Number(it.qty)) > 1e-9) return err(ctx, `「${it.name}」已被领用，不能作废`, '/in/' + id);
   }
-  for (const it of items) {
-    run('DELETE FROM stock_moves WHERE item_id = ? AND doc_id = ?', it.stock_item_id, id);
-    run('UPDATE stock_items SET active = 0 WHERE id = ?', it.stock_item_id);
-  }
-  run("UPDATE docs SET status='void', modified_by=?, modified_at=? WHERE id=?", ctx.user.id, now(), id);
+  inTx(() => {
+    for (const it of items) {
+      run('DELETE FROM stock_moves WHERE item_id = ? AND doc_id = ?', it.stock_item_id, id);
+      run('UPDATE stock_items SET active = 0 WHERE id = ?', it.stock_item_id);
+    }
+    run("UPDATE docs SET status='void', modified_by=?, modified_at=? WHERE id=?", ctx.user.id, now(), id);
+  });
   return ctx.flash('/in/' + id, '已作废，库存已扣回');
 }
 
@@ -801,18 +822,21 @@ function reqNewPage(ctx) {
 /* 生成一张保存状态的领料单：reqSave 与 Excel 导入共用 */
 function createReqDoc(ctx, pid, tid, mid, lines, remark) {
   const docNo = nextDocNo('REQ', pid);
-  const r = run(
-    `INSERT INTO docs(doc_no,type,doc_date,project_id,major_id,team_id,status,remark,created_by,created_at)
-     VALUES(?,?,?,?,?,?, 'draft',?,?,?)`,
-    docNo, 'REQ', today(), pid, mid, tid, String(remark || ''), ctx.user.id, now()
-  );
-  const docId = Number(r.lastInsertRowid);
-  lines.forEach((l, i) => {
-    run(
-      `INSERT INTO doc_items(doc_id,seq,stock_item_id,plan_no,material_code,name,spec,tech_req,unit,qty)
-       VALUES(?,?,?,?,?,?,?,?,?,?)`,
-      docId, i + 1, l.item.id, l.item.plan_no || '', l.item.material_code || '', l.item.name, l.item.spec || '', l.item.tech_req || '', l.item.unit, l.qty
+  const docId = inTx(() => {
+    const r = run(
+      `INSERT INTO docs(doc_no,type,doc_date,project_id,major_id,team_id,status,remark,created_by,created_at)
+       VALUES(?,?,?,?,?,?, 'draft',?,?,?)`,
+      docNo, 'REQ', today(), pid, mid, tid, String(remark || ''), ctx.user.id, now()
     );
+    const id = Number(r.lastInsertRowid);
+    lines.forEach((l, i) => {
+      run(
+        `INSERT INTO doc_items(doc_id,seq,stock_item_id,plan_no,material_code,name,spec,tech_req,unit,qty)
+         VALUES(?,?,?,?,?,?,?,?,?,?)`,
+        id, i + 1, l.item.id, l.item.plan_no || '', l.item.material_code || '', l.item.name, l.item.spec || '', l.item.tech_req || '', l.item.unit, l.qty
+      );
+    });
+    return id;
   });
   return { docId, docNo };
 }
@@ -1751,25 +1775,28 @@ function outSave(ctx) {
   if (!tk.fresh) return ctx.flash(tk.doc_id ? '/doc/' + tk.doc_id : '/req/' + reqId, '这份出库表单刚才已提交过，未重复出库');
 
   const docNo = nextDocNo('OUT', d.project_id);
-  const r = run(
-    `INSERT INTO docs(doc_no,type,doc_date,project_id,major_id,team_id,status,source_doc_id,remark,created_by,created_at,submitted_at)
-     VALUES(?,?,?,?,?,?,'submitted',?,?,?,?,?)`,
-    docNo, 'OUT', today(), d.project_id, d.major_id, d.team_id, reqId, String(b.remark || ''), ctx.user.id, now(), now()
-  );
-  const docId = Number(r.lastInsertRowid);
   const t = now();
-  rows.forEach((x, i) => {
-    run(
-      `INSERT INTO doc_items(doc_id,seq,stock_item_id,plan_no,material_code,name,spec,tech_req,unit,qty)
-       VALUES(?,?,?,?,?,?,?,?,?,?)`,
-      docId, i + 1, x.line.stock_item_id, x.line.plan_no || '', x.line.material_code || '', x.line.name, x.line.spec || '', x.line.tech_req || '', x.line.unit, x.qty
+  const docId = inTx(() => {
+    const r = run(
+      `INSERT INTO docs(doc_no,type,doc_date,project_id,major_id,team_id,status,source_doc_id,remark,created_by,created_at,submitted_at)
+       VALUES(?,?,?,?,?,?,'submitted',?,?,?,?,?)`,
+      docNo, 'OUT', today(), d.project_id, d.major_id, d.team_id, reqId, String(b.remark || ''), ctx.user.id, t, t
     );
-    run(
-      'INSERT INTO stock_moves(item_id,doc_id,doc_type,qty,doc_date,user_id,created_at) VALUES(?,?,?,?,?,?,?)',
-      x.line.stock_item_id, docId, 'OUT', -Math.abs(x.qty), today(), ctx.user.id, t
-    );
+    const id = Number(r.lastInsertRowid);
+    rows.forEach((x, i) => {
+      run(
+        `INSERT INTO doc_items(doc_id,seq,stock_item_id,plan_no,material_code,name,spec,tech_req,unit,qty)
+         VALUES(?,?,?,?,?,?,?,?,?,?)`,
+        id, i + 1, x.line.stock_item_id, x.line.plan_no || '', x.line.material_code || '', x.line.name, x.line.spec || '', x.line.tech_req || '', x.line.unit, x.qty
+      );
+      run(
+        'INSERT INTO stock_moves(item_id,doc_id,doc_type,qty,doc_date,user_id,created_at) VALUES(?,?,?,?,?,?,?)',
+        x.line.stock_item_id, id, 'OUT', -Math.abs(x.qty), today(), ctx.user.id, t
+      );
+    });
+    idem.bind(b._ft, id);
+    return id;
   });
-  idem.bind(b._ft, docId);
   refreshReqStatus(reqId);
   return ctx.flash('/req/' + reqId, `出库完成，单号 ${docNo}`);
 }
@@ -1967,25 +1994,27 @@ function retSave(ctx) {
   if (!tk.fresh) return ctx.flash(tk.doc_id ? '/doc/' + tk.doc_id : '/req/' + reqId, '这份退料表单刚才已提交过，未重复退料');
 
   const docNo = nextDocNo('RET', d.project_id);
-  const r = run(
-    `INSERT INTO docs(doc_no,type,doc_date,project_id,major_id,team_id,status,source_doc_id,remark,created_by,created_at,submitted_at)
-     VALUES(?,?,?,?,?,?,'submitted',?,?,?,?,?)`,
-    docNo, 'RET', today(), d.project_id, d.major_id, d.team_id, reqId, String(b.remark || ''), ctx.user.id, now(), now()
-  );
-  const docId = Number(r.lastInsertRowid);
   const t = now();
-  rows.forEach((x, i) => {
-    run(
-      `INSERT INTO doc_items(doc_id,seq,stock_item_id,plan_no,material_code,name,spec,tech_req,unit,qty)
-       VALUES(?,?,?,?,?,?,?,?,?,?)`,
-      docId, i + 1, x.line.stock_item_id, x.line.plan_no || '', x.line.material_code || '', x.line.name, x.line.spec || '', x.line.tech_req || '', x.line.unit, x.qty
+  inTx(() => {
+    const r = run(
+      `INSERT INTO docs(doc_no,type,doc_date,project_id,major_id,team_id,status,source_doc_id,remark,created_by,created_at,submitted_at)
+       VALUES(?,?,?,?,?,?,'submitted',?,?,?,?,?)`,
+      docNo, 'RET', today(), d.project_id, d.major_id, d.team_id, reqId, String(b.remark || ''), ctx.user.id, t, t
     );
-    run(
-      'INSERT INTO stock_moves(item_id,doc_id,doc_type,qty,doc_date,user_id,created_at) VALUES(?,?,?,?,?,?,?)',
-      x.line.stock_item_id, docId, 'RET', Math.abs(x.qty), today(), ctx.user.id, t
-    );
+    const id = Number(r.lastInsertRowid);
+    rows.forEach((x, i) => {
+      run(
+        `INSERT INTO doc_items(doc_id,seq,stock_item_id,plan_no,material_code,name,spec,tech_req,unit,qty)
+         VALUES(?,?,?,?,?,?,?,?,?,?)`,
+        id, i + 1, x.line.stock_item_id, x.line.plan_no || '', x.line.material_code || '', x.line.name, x.line.spec || '', x.line.tech_req || '', x.line.unit, x.qty
+      );
+      run(
+        'INSERT INTO stock_moves(item_id,doc_id,doc_type,qty,doc_date,user_id,created_at) VALUES(?,?,?,?,?,?,?)',
+        x.line.stock_item_id, id, 'RET', Math.abs(x.qty), today(), ctx.user.id, t
+      );
+    });
+    idem.bind(b._ft, id);
   });
-  idem.bind(b._ft, docId);
   return ctx.flash('/req/' + reqId, `退料完成，单号 ${docNo}，库存已增加`);
 }
 
@@ -2309,10 +2338,12 @@ function outVoid(ctx, id) {
   if (rets.n > 0) return err(ctx, '这张领料单已有退料记录，请先撤回退料，再撤回出库', '/doc/' + id);
 
   const items = docItems(id);
-  for (const it of items) {
-    run('DELETE FROM stock_moves WHERE item_id=? AND doc_id=?', it.stock_item_id, id);
-  }
-  run("UPDATE docs SET status='void', modified_by=?, modified_at=? WHERE id=?", ctx.user.id, now(), id);
+  inTx(() => {
+    for (const it of items) {
+      run('DELETE FROM stock_moves WHERE item_id=? AND doc_id=?', it.stock_item_id, id);
+    }
+    run("UPDATE docs SET status='void', modified_by=?, modified_at=? WHERE id=?", ctx.user.id, now(), id);
+  });
   if (d.source_doc_id) refreshReqStatus(d.source_doc_id);
   return ctx.flash('/doc/' + id, `已撤回 ${d.doc_no}：库存已冲回，领料单恢复为待出库`);
 }

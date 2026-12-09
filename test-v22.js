@@ -158,6 +158,22 @@ const HEAD = '序号\t工程名称\t物资名称\t规格型号\t技术要求\t�
   const newPage = await text(await a('/in/new'));
   check('入库页说明不再拦截同键行', newPage.includes('可以拆成多行'));
 
+  /* 10. 大数据量导入走单事务：1200 行应一次写完（逐行提交会把事件循环堵死） */
+  const big = [];
+  for (let i = 0; i < 1200; i++) big.push(`${i + 1}\t公司公用\t批量物资${i}\tDN${i}\tGB\t个\t1\tPLAN-BULK-${tag}-${i}`);
+  const tb = Date.now();
+  const rb = await post(big);
+  const ms = Date.now() - tb;
+  const lb = loc(rb);
+  check('1200 行导入成功', rb.status === 302 && /\/in\/\d+/.test(lb) && !lb.includes('err=1'), lb.slice(0, 120));
+  check('1200 行导入耗时 < 5s', ms < 5000, ms + 'ms');
+  const bId = idAfter('/in/', lb);
+  const bd = await text(await a('/in/' + bId));
+  check('明细 1200 行完整落库', /明细（1200 行）/.test(bd), (bd.match(/明细（\d+ 行）/) || [''])[0]);
+  const tb2 = Date.now();
+  const sub2 = await a(`/in/${bId}/submit`, { method: 'POST', form: {} });
+  check('1200 行提交成功且 < 5s', sub2.status === 302 && Date.now() - tb2 < 5000, (Date.now() - tb2) + 'ms');
+
   console.log(`\n合计 ${pass + fail} 项：通过 ${pass}，失败 ${fail}`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('测试异常:', e); process.exit(2); });
