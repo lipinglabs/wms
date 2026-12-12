@@ -1616,7 +1616,9 @@ function outRetFilters(ctx) {
 }
 
 function outRetItemsQuery(type, f, pids) {
-  const where = ['d.type=?', `d.project_id IN (${pids.join(',')})`];
+  /* 已撤回（作废）的出库单必须排除：它没有库存流水，只是单据留档，
+     若计入明细会让同一批料的「撤回后重开」看起来出库了两次。 */
+  const where = ['d.type=?', "d.status != 'void'", `d.project_id IN (${pids.join(',')})`];
   const args = [type];
   if (f.pid) { where.push('d.project_id=?'); args.push(f.pid); }
   if (f.mid) { where.push('d.major_id=?'); args.push(f.mid); }
@@ -1669,7 +1671,7 @@ function outRetItemsPage(ctx, type, o) {
       <button class="btn">查询</button>
       ${can(ctx.user, 'export.xlsx') ? `<a class="btn ghost" href="${link}">导出 Excel</a>` : ''}
     </form>
-    <p class="muted">把所有${o.docName}按物资逐行展开；可组合工程、专业、队伍、${o.whoLabel}、日期区间和关键字筛选。</p>
+    <p class="muted">把所有${o.docName}按物资逐行展开；可组合工程、专业、队伍、${o.whoLabel}、日期区间和关键字筛选。${type === 'OUT' ? '已撤回（作废）的出库单不计入明细。' : ''}</p>
   </section>
   <section class="panel">${U.table(
     [
