@@ -570,7 +570,7 @@ function inDetail(ctx, id) {
     <div class="form-actions">
       ${d.status === 'draft' && can(ctx.user, 'in.create') ? `<form method="post" action="/in/${d.id}/submit" onsubmit="return confirm('提交后库存立即增加且不可修改，确定提交？')"><button class="btn primary">提交入库</button></form>` : ''}
       ${d.status === 'submitted' && can(ctx.user, 'doc.admin') ? `<form method="post" action="/in/${d.id}/void" onsubmit="return confirm('作废将扣回本单库存，确定？')"><button class="btn danger">作废</button></form>` : ''}
-      ${canDeleteIn(ctx.user, d) ? `<form method="post" action="/in/${d.id}/delete" onsubmit="return confirm('删除后不可恢复，确定删除这张保存中的入库单？')"><button class="btn danger">删除</button></form>` : ''}
+      ${canDeleteIn(ctx.user, d) ? `<form method="post" action="/in/${d.id}/delete" onsubmit="return confirm('${d.status === 'void' ? '删除后不可恢复，确定删除这张已作废的入库单？' : '删除后不可恢复，确定删除这张保存中的入库单？'}')"><button class="btn danger">删除</button></form>` : ''}
       <a class="btn" href="/in/list">返回列表</a>
     </div>
   </section>
@@ -631,21 +631,39 @@ function inVoid(ctx, id) {
   return ctx.flash('/in/' + id, '已作废，库存已扣回');
 }
 
-/* 删除保存中的入库单：管理员可删任意，有入库权限的人只能删自己创建的；
-   已提交的必须先作废，有库存流水的拒绝删除 */
-const canDeleteIn = (u, d) =>
-  !!d && d.type === 'IN' && d.status === 'draft' &&
-  (can(u, 'doc.admin') || (can(u, 'in.create') && Number(d.created_by) === Number(u.id)));
+/* 删除单据的统一规则：只有「保存中（draft）」或「已作废/已撤回（void）」的单据可以删除。
+   管理员（doc.admin，含二级管理员）可删任意；当事人（制单人 created_by）可删自己创建的。
+   正常已提交的单据不可直接删，必须先作废/撤回。 */
+const canDeleteDoc = (u, d, perm) => {
+  if (!d || (d.status !== 'draft' && d.status !== 'void')) return false;
+  if (can(u, 'doc.admin')) return true;
+  return Number(d.created_by) === Number(u.id) && (!perm || can(u, perm));
+};
+const canDeleteIn = (u, d) => !!d && d.type === 'IN' && canDeleteDoc(u, d, 'in.create');
+const canDeleteOut = (u, d) => !!d && d.type === 'OUT' && canDeleteDoc(u, d, 'out.create');
 
 function inDelete(ctx, id) {
   const d = one("SELECT * FROM docs WHERE id=? AND type='IN'", id);
   if (!d) return err(ctx, '单据不存在', '/in/list');
-  if (d.status !== 'draft') return err(ctx, '只有保存状态的入库单可以删除；已提交的请先作废', '/in/' + id);
-  if (!canDeleteIn(ctx.user, d)) return err(ctx, '只能删除自己创建的保存单据', '/in/' + id);
+  if (d.status !== 'draft' && d.status !== 'void') return err(ctx, '只有保存中或已作废的入库单可以删除；已提交的请先作废', '/in/' + id);
+  if (!canDeleteIn(ctx.user, d)) {
+    return err(ctx, d.status === 'void' ? '只有管理员或制单人才能删除已作废单据' : '只能删除自己创建的保存单据', '/in/' + id);
+  }
   const moved = one('SELECT COUNT(*) n FROM stock_moves WHERE doc_id=?', id).n;
   if (moved > 0) return err(ctx, '这张单已有库存流水，不能删除', '/in/' + id);
   inTx(() => {
-    run('DELETE FROM doc_items WHERE doc_id=?', id);
+    if (d.status === 'void') {
+      /* 作废时该单生成的库存批次已停用（active=0）；删单时把没有任何引用的孤儿批次一并清掉 */
+      const stocks = all('SELECT id FROM stock_items WHERE doc_id=?', id);
+      run('DELETE FROM doc_items WHERE doc_id=?', id);
+      for (const st of stocks) {
+        const refs = one('SELECT COUNT(*) n FROM stock_moves WHERE item_id=?', st.id).n;
+        const used = one('SELECT COUNT(*) n FROM doc_items WHERE stock_item_id=?', st.id).n;
+        if (refs === 0 && used === 0) run('DELETE FROM stock_items WHERE id=?', st.id);
+      }
+    } else {
+      run('DELETE FROM doc_items WHERE doc_id=?', id);
+    }
     run('DELETE FROM form_tokens WHERE doc_id=?', id);
     run('DELETE FROM docs WHERE id=?', id);
   });
@@ -712,7 +730,7 @@ function inList(ctx) {
         U.esc(d.maker || ''),
         U.esc(d.remark || ''),
         U.statusBadge(d.status),
-        `<a class="mini" href="/in/${d.id}">查看</a>${canDeleteIn(ctx.user, d) ? ` <form method="post" action="/in/${d.id}/delete" class="inline-del" onsubmit='return confirm("删除后不可恢复，确定删除这张保存中的入库单？")'><button type="submit" class="mini danger">删除</button></form>` : ''}`,
+        `<a class="mini" href="/in/${d.id}">查看</a>${canDeleteIn(ctx.user, d) ? ` <form method="post" action="/in/${d.id}/delete" class="inline-del" onsubmit='return confirm("${d.status === 'void' ? '删除后不可恢复，确定删除这张已作废的入库单？' : '删除后不可恢复，确定删除这张保存中的入库单？'}")'><button type="submit" class="mini danger">删除</button></form>` : ''}`,
       ];
     }),
     { empty: '没有符合条件的入库单' }
@@ -1947,7 +1965,7 @@ function outList(ctx) {
       U.esc(d.doc_no), `<a href="/req/${d.source_doc_id}">${U.esc(d.req_no || '')}</a>`, U.esc(d.project_name || ''),
       U.esc(d.team_name || ''), U.esc(d.doc_date || ''), String(d.n), fmt(d.qty), U.esc(d.out_by || ''),
       U.statusBadge(d.status),
-      `<a class="mini" href="/doc/${d.id}">明细</a>`,
+      `<a class="mini" href="/doc/${d.id}">明细</a>${canDeleteOut(ctx.user, d) ? ` <form method="post" action="/out/${d.id}/delete" class="inline-del" onsubmit='return confirm("${d.status === 'void' ? '删除后不可恢复，确定删除这张已作废的出库单？' : '删除后不可恢复，确定删除这张保存中的出库单？'}")'><button type="submit" class="mini danger">删除</button></form>` : ''}`,
     ]),
     { empty: '没有出库记录' }
   )}${pagerHtml('/out/list', { project: pid, team: tid, from, to, who, q }, cur, pages, total)}</section>`;
@@ -2397,6 +2415,11 @@ function docView(ctx, id) {
           ? `<form method="post" action="/out/${d.id}/void" onsubmit="return confirm('撤回后这张出库单作废、库存冲回，关联领料单恢复为待出库。确定？')"><button class="btn danger">撤回出库</button></form>`
           : ''
       }
+      ${
+        d.type === 'OUT' && canDeleteOut(ctx.user, d)
+          ? `<form method="post" action="/out/${d.id}/delete" onsubmit="return confirm('${d.status === 'void' ? '删除后不可恢复，确定删除这张已作废的出库单？' : '删除后不可恢复，确定删除这张保存中的出库单？'}')"><button class="btn danger">删除</button></form>`
+          : ''
+      }
     </div>
   </section>
   <section class="panel"><h2>明细</h2>
@@ -2428,6 +2451,22 @@ function outVoid(ctx, id) {
   });
   if (d.source_doc_id) refreshReqStatus(d.source_doc_id);
   return ctx.flash('/doc/' + id, `已撤回 ${d.doc_no}：库存已冲回，领料单恢复为待出库`);
+}
+
+/* 删除已撤回（作废）的出库单：管理员或制单人（有出库权限）；正常出库单必须先撤回才能删 */
+function outDelete(ctx, id) {
+  const d = one("SELECT * FROM docs WHERE id=? AND type='OUT'", id);
+  if (!d) return err(ctx, '出库单不存在', '/out/list');
+  if (d.status !== 'void') return err(ctx, '只有已撤回（作废）的出库单可以删除；正常出库单请先撤回', '/doc/' + id);
+  if (!canDeleteOut(ctx.user, d)) return err(ctx, '只有管理员或制单人才能删除已作废单据', '/doc/' + id);
+  const moved = one('SELECT COUNT(*) n FROM stock_moves WHERE doc_id=?', id).n;
+  if (moved > 0) return err(ctx, '这张单还有库存流水，不能删除', '/doc/' + id);
+  inTx(() => {
+    run('DELETE FROM doc_items WHERE doc_id=?', id);
+    run('DELETE FROM form_tokens WHERE doc_id=?', id);
+    run('DELETE FROM docs WHERE id=?', id);
+  });
+  return ctx.flash('/out/list', `已删除出库单 ${d.doc_no}`);
 }
 
 /* ============ 导出 ============ */
@@ -3456,7 +3495,7 @@ module.exports = {
   inNewPage, inCreate, inDetail, inSubmit, inVoid, inDelete, inList, inItemsPage, inTemplate,
   reqNewPage, reqSave, reqPlanExport, reqImportPlan, reqDetail, reqSubmit, reqWithdraw, reqDelete, reqPrint, reqFormPreview, reqList, reqItemsPage,
   reqCloseLine, reqCloseRest, reqUnclose,
-  outNewPage, outPickPage, outSave, outList, outItemsPage, outVoid,
+  outNewPage, outPickPage, outSave, outList, outItemsPage, outVoid, outDelete,
   retNewPage, retPickPage, retSave, retList, retItemsPage,
   stockPage, stockSaveItem, stockOutPage, docView, exportXlsx, aiChat, apiWeather,
   majorsPage, saveMajor, projectsPage, saveProject, saveProjectScope, teamsPage, saveTeam,

@@ -18,6 +18,7 @@ const RULES = [
   { re: /^\/req\/(\d+)\/unclose$/, action: 'req.unclose', name: '撤销放弃领用', doc: 1 },
   { re: /^\/out\/save$/, action: 'out.create', name: '出库' },
   { re: /^\/out\/(\d+)\/void$/, action: 'out.void', name: '撤回出库', doc: 1 },
+  { re: /^\/out\/(\d+)\/delete$/, action: 'out.delete', name: '删除出库单', doc: 1 },
   { re: /^\/ret\/save$/, action: 'ret.create', name: '退料入库' },
   { re: /^\/password$/, action: 'user.password', name: '修改密码' },
   { re: /^\/users\/save$/, action: 'sys.user', name: '保存用户' },

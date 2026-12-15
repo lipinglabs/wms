@@ -190,6 +190,7 @@ const ROUTES = [
   { m: 'GET', p: /^\/out\/items$/, h: R.outItemsPage, perm: 'out.items' },
   { m: 'GET', p: /^\/out\/(\d+)$/, h: (c, m) => R.outPickPage(c, Number(m[1])), perm: 'out.create' },
   { m: 'POST', p: /^\/out\/(\d+)\/void$/, h: (c, m) => R.outVoid(c, Number(m[1])), perm: 'doc.admin' },
+  { m: 'POST', p: /^\/out\/(\d+)\/delete$/, h: (c, m) => R.outDelete(c, Number(m[1])), perm: ['doc.admin', 'out.create'] },
 
   { m: 'GET', p: /^\/ret\/new$/, h: R.retNewPage, perm: 'ret.create' },
   { m: 'POST', p: /^\/ret\/save$/, h: R.retSave, perm: 'ret.create' },
