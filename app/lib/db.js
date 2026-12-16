@@ -266,6 +266,12 @@ function migrateUserWeather() {
   if (!cols.includes('wx_label')) run('ALTER TABLE users ADD COLUMN wx_label TEXT');
 }
 
+/* 一次性：用户表增加「当前密码密文」列，供管理员在用户页查看（旧用户为空，重设后可见） */
+function migratePasswordView() {
+  const cols = all("SELECT name FROM pragma_table_info('users')").map((c) => c.name);
+  if (!cols.includes('password_view')) run('ALTER TABLE users ADD COLUMN password_view TEXT');
+}
+
 /* 一次性：工程增加「领料单格式」字段（默认版本1） */
 function migrateProjectReqForm() {
   const cols = all("SELECT name FROM pragma_table_info('projects')").map((c) => c.name);
@@ -312,6 +318,7 @@ function migrate() {
   migrateOutRetItemsPerm();
   migrateSessionMeta();
   migrateUserWeather();
+  migratePasswordView();
   migrateProjectReqForm();
 
   // 首次升级：给出 5 个常见专业作为起点（只做一次，可自行改删）
@@ -355,9 +362,10 @@ function seed() {
 
   const adminRole = one("SELECT id FROM roles WHERE code = 'admin'");
   run(
-    'INSERT INTO users(username, password, name, role, role_id, active, created_at) VALUES(?,?,?,?,?,?,?)',
+    'INSERT INTO users(username, password, password_view, name, role, role_id, active, created_at) VALUES(?,?,?,?,?,?,?,?)',
     'admin',
     require('./auth').hashPassword('admin888'),
+    require('./pwdvault').encrypt('admin888'),
     '管理员',
     'admin',
     adminRole.id,

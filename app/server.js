@@ -6,7 +6,6 @@ const { migrate } = require('./lib/db');
 const { getUserByToken, destroySession, can } = require('./lib/auth');
 const R = require('./lib/routes');
 const U = require('./lib/ui');
-const throttle = require('./lib/throttle');
 
 function clientIp(req) {
   const x = req.headers['x-forwarded-for'];
@@ -244,7 +243,6 @@ const server = http.createServer(async (req, res) => {
     req,
     res,
     ip: clientIp(req),
-    throttle,
     query: Object.fromEntries(url.searchParams),
     user,
     body: {},

@@ -2,6 +2,7 @@
 const crypto = require('node:crypto');
 const { db, all, one, run, now, today, STATUS, projectScope, nextDocNo, STOCK_SQL } = require('./db');
 const { can, PERM_KEYS, PERM_LABELS, PERM_GROUPS, hashPassword, verifyPassword, createSession, setSessionGeo } = require('./auth');
+const pwdvault = require('./pwdvault');
 const geo = require('./geo');
 const U = require('./ui');
 const { parseImport, parseXlsx, TEMPLATE_HEADER } = require('./sheet');
@@ -146,17 +147,7 @@ function conflictPage(user, live, token) {
 }
 
 function handleLogin(ctx) {
-  const g = ctx.throttle;
-  if (g && !g.ok(ctx.ip)) {
-    audit.write({
-      category: 'auth', action: 'login_locked', action_name: '登录受限', result: 'fail',
-      username: String(q1(ctx.body.username) || '').trim() || null,
-      detail: '同一 IP 尝试次数过多，已临时锁定',
-      ip: ctx.ip,
-    });
-    return ctx.html(loginPage(ctx, '尝试次数过多，请 5 分钟后再试'), 429);
-  }
-
+  /* 已取消登录失败限流（不再按 IP 锁定），失败仍记入审计日志 */
   /* 第二步：用户在确认页点了"改为当前登录" */
   const confirm = String(q1(ctx.body.confirm) || '').trim();
   if (confirm) {
@@ -180,17 +171,14 @@ function handleLogin(ctx) {
   const password = q1(ctx.body.password) || '';
   const user = one('SELECT * FROM users WHERE username = ? AND active = 1', username);
   if (!user || !verifyPassword(password, user.password)) {
-    if (g) g.fail(ctx.ip);
-    const left = g ? g.remaining(ctx.ip) : 0;
     audit.write({
       category: 'auth', action: 'login_fail', action_name: '登录失败', result: 'fail',
       user_id: user ? user.id : null, username: username || null,
       detail: user ? '密码不正确' : '账号不存在或已停用',
       ip: ctx.ip,
     });
-    return ctx.html(loginPage(ctx, '账号或密码不正确' + (left <= 2 && left > 0 ? `（再错 ${left} 次将锁定 5 分钟）` : '')), 401);
+    return ctx.html(loginPage(ctx, '账号或密码不正确'), 401);
   }
-  if (g) g.reset(ctx.ip);
 
   /* 同一账号已有有效会话 → 先让用户确认，不直接放行也不直接踢人 */
   const live = all(
@@ -3171,6 +3159,14 @@ function usersPage(ctx) {
   const seesAll = (u2) =>
     u2.role_code === 'admin' ||
     (u2.role_id ? !!one("SELECT 1 AS x FROM role_perms WHERE role_id=? AND perm='scope.all'", u2.role_id) : false);
+  /* 仅系统管理员可在用户页查看当前密码（哈希不可逆，可查看的是同时保存的加密副本） */
+  const canSeePwd = ctx.user && ctx.user.role_code === 'admin';
+  const pwdText = (u2) => {
+    const pw = pwdvault.decrypt(u2.password_view);
+    return pw
+      ? `<code style="font-family:Consolas,monospace;user-select:all">${U.esc(pw)}</code>`
+      : '<span class="muted" title="早期设置的密码不可反查；点「编辑」重设一次后即可查看">—（重设后可查看）</span>';
+  };
   const body = `
   ${msgBar(ctx)}
   <section class="panel"><h2>${edit ? '编辑用户：' + U.esc(edit.name) : '新增用户'}</h2>
@@ -3196,9 +3192,10 @@ function usersPage(ctx) {
   </section>
   <section class="panel"><h2>用户列表</h2>
     ${U.table(
-      [{ label: '账号' }, { label: '姓名' }, { label: '岗位' }, { label: '参与工程' }, { label: '状态' }, { label: '' }],
+      [{ label: '账号' }, { label: '姓名' }, { label: '岗位' }, ...(canSeePwd ? [{ label: '当前密码' }] : []), { label: '参与工程' }, { label: '状态' }, { label: '' }],
       rows.map((u2) => [
         U.esc(u2.username), U.esc(u2.name), U.esc(u2.role_name || ''),
+        ...(canSeePwd ? [pwdText(u2)] : []),
         seesAll(u2)
           ? '<span class="badge ok" title="拥有「全部工程可见」权限，不受工程分配限制">全部工程</span>'
           : `<span class="cell-badges">${
@@ -3225,12 +3222,12 @@ function saveUser(ctx) {
   try {
     if (id) {
       run('UPDATE users SET username=?, name=?, role=?, role_id=?, active=? WHERE id=?', username, name, role ? role.code : null, roleId, active, id);
-      if (b.password) run('UPDATE users SET password=? WHERE id=?', hashPassword(b.password), id);
+      if (b.password) run('UPDATE users SET password=?, password_view=? WHERE id=?', hashPassword(b.password), pwdvault.encrypt(b.password), id);
     } else {
       if (!b.password) return err(ctx, '新用户必须设置密码', '/users');
       const r = run(
-        'INSERT INTO users(username,password,name,role,role_id,active,created_at) VALUES(?,?,?,?,?,?,?)',
-        username, hashPassword(b.password), name, role ? role.code : null, roleId, active, now()
+        'INSERT INTO users(username,password,password_view,name,role,role_id,active,created_at) VALUES(?,?,?,?,?,?,?,?)',
+        username, hashPassword(b.password), pwdvault.encrypt(b.password), name, role ? role.code : null, roleId, active, now()
       );
       uid = Number(r.lastInsertRowid);
     }
@@ -3490,7 +3487,7 @@ function savePassword(ctx) {
   const n1 = String(b.new1 || '');
   if (n1.length < 6) return err(ctx, '新密码至少 6 位', '/settings');
   if (n1 !== String(b.new2 || '')) return err(ctx, '两次输入的新密码不一致', '/settings');
-  run('UPDATE users SET password=? WHERE id=?', hashPassword(n1), u.id);
+  run('UPDATE users SET password=?, password_view=? WHERE id=?', hashPassword(n1), pwdvault.encrypt(n1), u.id);
   /* 改完密码把该账号在其它设备上的登录踢掉，当前这台保留 */
   const token = (/(?:^|;\s*)sid=([^;]+)/.exec(String(ctx.req.headers.cookie || '')) || [])[1] || '';
   run('DELETE FROM sessions WHERE user_id=? AND token<>?', u.id, token);
