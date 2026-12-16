@@ -81,7 +81,7 @@ function zipEntry(buf, suffix) {
   check('导出返回 xlsx', r1.status === 200 && /spreadsheetml/.test(r1.headers.get('content-type') || ''));
   const buf1 = Buffer.from(await r1.arrayBuffer());
   const rows1 = parseXlsx(buf1);
-  check('表头与页面一致', rows1[0].join('|') === ['需求计划编号', '物料编码', '物资名称', '规格型号', '单位', '到货日期', '到货数量', '结存', '已申请待出库', '可申请', '本次领用', '系统编号', '备注', '备注2'].join('|'), rows1[0].join('|'));
+  check('表头与页面一致', rows1[0].join('|') === ['需求计划编号', '物料编码', '物资名称', '规格型号', '单位', '到货日期', '到货数量', '结存', '已申请待出库', '可申请', '本次领用', '系统编号', '备注', ''].join('|'), rows1[0].join('|'));
   check('关键字筛选生效', rows1.length === 2 && rows1[1][2] === nameA, JSON.stringify(rows1.slice(1)));
   check('本次领用初始为空', rows1[1][10] === '');
 

@@ -125,7 +125,7 @@ const HEAD = '序号\t工程名称\t物料编码\t物资名称\t规格型号\t�
   const rows = parseXlsx(buf);
   const hdr = rows[0];
   check('导出表头含物料编码且在物资名称左侧', hdr[1] === '物料编码' && hdr[2] === '物资名称', hdr.join('|'));
-  check('导出含备注列在系统编号右侧', hdr[11] === '系统编号' && hdr[12] === '备注' && hdr[13] === '备注2', hdr.join('|'));
+  check('导出含备注列在系统编号右侧，N 列为空表头', hdr[11] === '系统编号' && hdr[12] === '备注' && (hdr[13] === '' || hdr[13] === undefined), hdr.join('|'));
   check('物料编码有值', (rows[1] || [])[1] === codeA, (rows[1] || []).join('|'));
   const sheetXml = zipEntry(buf, 'xl/worksheets/sheet1.xml');
   check('本次领用与备注列可编辑', /<c r="K2" s="3"/.test(sheetXml) && /<c r="M2" s="3"/.test(sheetXml) && /<c r="N2" s="3"/.test(sheetXml));
@@ -134,18 +134,18 @@ const HEAD = '序号\t工程名称\t物料编码\t物资名称\t规格型号\t�
   check('数量验证落在 K 列', /AND\(K2&gt;=0,K2&lt;=J2\)/.test(sheetXml));
 
   /* 7. 导入：右侧备注列自由填写不影响导入 */
-  const recs = rows.slice(1).map((r) => Object.fromEntries(hdr.map((h, i) => [h, r[i] || ''])));
+  const recs = rows.slice(1).map((r) => Object.fromEntries(hdr.map((h, i) => [h || 'col' + i, r[i] || ''])));
   recs[0]['本次领用'] = '1';
   recs[0]['备注'] = '现场急用，备注随便写';
-  recs[0]['备注2'] = '123';
-  const cols = hdr.map((h) => ({ key: h || '_', label: h, width: 16 }));
+  recs[0]['col13'] = '123';
+  const cols = hdr.map((h, i) => ({ key: h || 'col' + i, label: h || '', width: 16 }));
   const impBuf = buildXlsx({ sheetName: '领料申请', columns: cols, rows: recs });
   const fd = new FormData();
   fd.append('project_id', '1'); fd.append('team_id', teamId); fd.append('major_id', String(majorId));
   fd.append('_ft', 'v24' + Date.now().toString(16));
   fd.append('file', new Blob([impBuf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'plan.xlsx');
   const ri = await a('/req/import-plan', { method: 'POST', body: fd });
-  check('备注列内容不影响导入', ri.status === 302 && /共 1 项/.test(loc(ri)), loc(ri).slice(0, 140));
+  check('备注列读取且 N 列自由内容不影响导入', ri.status === 302 && /共 1 项/.test(loc(ri)), loc(ri).slice(0, 140));
 
   console.log(`\n合计 ${pass + fail} 项：通过 ${pass}，失败 ${fail}`);
   process.exit(fail ? 1 : 0);

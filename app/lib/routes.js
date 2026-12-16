@@ -813,7 +813,7 @@ function reqNewPage(ctx) {
       <input type="hidden" name="_ft" value="${idem.issue()}">
       <input type="file" name="file" id="plan-file" accept=".xlsx" class="vis-hidden" onchange="if(this.files.length)this.form.submit()">
     </form>` : ''}
-    <p class="muted">同一张领料单只能领一个专业的物资；「可申请」= 结存 − 其他已提交未出库领料单的占用量，防止超领。导出的 EXCEL 里，「本次领用」和「系统编号」右侧整片区域都可以自由填写；「系统编号」及其左侧是导入依据，请勿改动（其余列已锁定）。</p>
+    <p class="muted">同一张领料单只能领一个专业的物资；「可申请」= 结存 − 其他已提交未出库领料单的占用量，防止超领。导出的 EXCEL 里：「本次领用」填数量，「系统编号」右侧的「备注」列会写进领料单每行备注（打印在领料单最后一列），再往右的空白列可自由填写、不参与导入；「系统编号」及其左侧是导入依据，请勿改动（其余列已锁定）。</p>
   </section>
   ${
     ready
@@ -889,9 +889,10 @@ function createReqDoc(ctx, pid, tid, mid, lines, remark) {
     const id = Number(r.lastInsertRowid);
     lines.forEach((l, i) => {
       run(
-        `INSERT INTO doc_items(doc_id,seq,stock_item_id,plan_no,material_code,name,spec,tech_req,unit,qty)
-         VALUES(?,?,?,?,?,?,?,?,?,?)`,
-        id, i + 1, l.item.id, l.item.plan_no || '', l.item.material_code || '', l.item.name, l.item.spec || '', l.item.tech_req || '', l.item.unit, l.qty
+        `INSERT INTO doc_items(doc_id,seq,stock_item_id,plan_no,material_code,name,spec,tech_req,unit,qty,remark)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+        id, i + 1, l.item.id, l.item.plan_no || '', l.item.material_code || '', l.item.name, l.item.spec || '', l.item.tech_req || '', l.item.unit, l.qty,
+        String(l.remark || '').slice(0, 200)
       );
     });
     return id;
@@ -949,7 +950,8 @@ function reqSave(ctx) {
    其余（含系统编号本身）锁定。可筛选、排序、调行高列宽。
    「系统编号」是库存批次 id，导入时按它精确对应——同一物资拆成多行入库后，
    会出现「计划编号+名称+规格+单位」完全相同的多个批次，只靠这四列无法区分。
-   导入只读取「系统编号」及其左侧的列，右侧自由区仅供填写参考，不参与导入。 */
+   导入读取：「系统编号」及其左侧的列 + 「系统编号」右侧的「备注」（写入领料单每行备注，
+   打印在领料单最后一列）；更右侧的空白列仅供自由填写，不参与导入。 */
 function reqPlanExport(ctx) {
   const pid = Number(q1(ctx.query.project) || 0);
   const tid = Number(q1(ctx.query.team) || 0);
@@ -986,7 +988,8 @@ function reqPlanExport(ctx) {
     { key: 'req_qty', label: '本次领用', width: 12, type: 'number' },
     { key: 'id', label: '系统编号', width: 10 },
     { key: 'note1', label: '备注', width: 18 },
-    { key: 'note2', label: '备注2', width: 14 },
+    /* N 列：纯空白列，无表头（可自由填写，不参与导入） */
+    { key: 'blank2', label: '', width: 14 },
   ];
   const buf = buildXlsx({
     sheetName: '领料申请',
@@ -1039,9 +1042,11 @@ function reqImportPlan(ctx) {
   }
   if (!rows.length) return err(ctx, 'Excel 是空的', back);
   const headerAll = rows[0].map((h) => String(h || '').replace(/\s/g, ''));
-  /* 导入只读取「系统编号」及其左侧的列；右侧的备注列是自由填写区，不参与导入 */
+  /* 列匹配只认「系统编号」及其左侧的列（右侧其它列是自由区）。
+     例外：「备注」列（系统编号右侧）会被读取，写入领料单每行备注（打印模板最后一列）。 */
   const sysAt = headerAll.findIndex((h) => h.includes('系统编号'));
   const header = sysAt >= 0 ? headerAll.slice(0, sysAt + 1) : headerAll;
+  const noteAt = headerAll.findIndex((h, i) => (sysAt < 0 || i > sysAt) && h.includes('备注'));
   const idxOf = (...names) => header.findIndex((h) => names.some((n) => h.includes(n)));
   const ci = {
     plan: idxOf('需求计划编号', '计划编号'),
@@ -1107,7 +1112,7 @@ function reqImportPlan(ctx) {
       problems.push(`第 ${i + 1} 行：「${name}」可申请 ${fmt(avail)}，填了 ${fmt(qty)}`);
       continue;
     }
-    lines.push({ item, qty });
+    lines.push({ item, qty, remark: noteAt >= 0 ? String(r[noteAt] == null ? '' : r[noteAt]).trim().slice(0, 200) : '' });
   }
   if (problems.length) {
     const msg = problems.slice(0, 6).join('；') + (problems.length > 6 ? `；等共 ${problems.length} 处` : '');
@@ -1180,7 +1185,7 @@ function reqDetail(ctx, id) {
   </section>
   <section class="panel"><h2>明细</h2>
     ${U.table(
-      [{ label: '序号' }, { label: '需求计划编号', width: '132px' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '技术要求' }, { label: '单位' }, { label: '申请数量', align: 'r' }, { label: '已出库', align: 'r' }, { label: '已退料', align: 'r' }, { label: '放弃领用', align: 'r' }, { label: '待出库', align: 'r' }, { label: '' }],
+      [{ label: '序号' }, { label: '需求计划编号', width: '132px' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '技术要求' }, { label: '单位' }, { label: '申请数量', align: 'r' }, { label: '已出库', align: 'r' }, { label: '已退料', align: 'r' }, { label: '放弃领用', align: 'r' }, { label: '待出库', align: 'r' }, { label: '备注' }, { label: '' }],
       items.map((i2) => {
         const left = lineLeft(i2);
         return [
@@ -1188,6 +1193,7 @@ function reqDetail(ctx, id) {
           fmt(i2.qty), fmt(i2.out_qty), fmt(i2.ret_qty),
           Number(i2.closed_qty) > 0 ? `<span class="muted">${fmt(i2.closed_qty)}</span>` : '0',
           `<b>${fmt(left)}</b>`,
+          U.esc(i2.remark || ''),
           closable && left > 1e-9
             ? `<form method="post" action="/req/${d.id}/close-line" onsubmit="return confirm('确定放弃这一项待出的 ${fmt(left)} ${U.esc(i2.unit)}？放弃后不能再领，需要时须重新开单。')"><input type="hidden" name="item_id" value="${i2.stock_item_id}"><button class="mini danger">放弃领用</button></form>`
             : '',
@@ -1344,8 +1350,8 @@ function reqFormHtml(d, items, form, opt = {}) {
         ],
     rows: items.map((it, n) =>
       withCode
-        ? [String(n + 1), it.material_code || '', it.name || '', it.spec || '', it.unit || '', fmt(it.qty), '', '']
-        : [String(n + 1), it.name || '', it.spec || '', it.unit || '', fmt(it.qty), '', '']
+        ? [String(n + 1), it.material_code || '', it.name || '', it.spec || '', it.unit || '', fmt(it.qty), '', it.remark || '']
+        : [String(n + 1), it.name || '', it.spec || '', it.unit || '', fmt(it.qty), '', it.remark || '']
     ),
     blanks,
     remark: d.remark || '',
@@ -1354,7 +1360,7 @@ function reqFormHtml(d, items, form, opt = {}) {
   const rows = items
     .map(
       (i2, n) => `<tr><td>${n + 1}</td>${withCode ? `<td>${U.esc(i2.material_code || '')}</td>` : ''}<td>${U.esc(i2.name)}</td><td>${U.esc(i2.spec || '')}</td><td>${U.esc(i2.unit)}</td>
-      <td class="r">${fmt(i2.qty)}</td><td></td><td></td></tr>`
+      <td class="r">${fmt(i2.qty)}</td><td></td><td>${U.esc(i2.remark || '')}</td></tr>`
     )
     .join('');
   const blank = Array.from({ length: blanks })
@@ -1426,7 +1432,7 @@ function reqFormPreview(ctx) {
     remark: '此为格式预览，内容为示例。',
   };
   const items = [
-    { material_code: 'WD-001', name: '无缝钢管', spec: 'Φ114×6 20#', unit: '米', qty: 12 },
+    { material_code: 'WD-001', name: '无缝钢管', spec: 'Φ114×6 20#', unit: '米', qty: 12, remark: '焊口用' },
     { material_code: 'WD-002', name: '等径三通', spec: 'DN100 SCH40', unit: '个', qty: 4 },
     { material_code: '', name: '焊条', spec: 'J422 Φ3.2', unit: '公斤', qty: 20 },
   ];
