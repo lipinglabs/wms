@@ -813,7 +813,7 @@ function reqNewPage(ctx) {
       <input type="hidden" name="_ft" value="${idem.issue()}">
       <input type="file" name="file" id="plan-file" accept=".xlsx" class="vis-hidden" onchange="if(this.files.length)this.form.submit()">
     </form>` : ''}
-    <p class="muted">同一张领料单只能领一个专业的物资；「可申请」= 结存 − 其他已提交未出库领料单的占用量，防止超领。导出的 EXCEL 里：「本次领用」填数量，「系统编号」右侧的「备注」列会写进领料单每行备注（打印在领料单最后一列），再往右的空白列可自由填写、不参与导入；「系统编号」及其左侧是导入依据，请勿改动（其余列已锁定）。</p>
+    <p class="muted">同一张领料单只能领一个专业的物资；「可申请」= 结存 − 其他已提交未出库领料单的占用量，防止超领。每行可在「备注」里手填说明（打印在领料单最后一列）。导出的 EXCEL 里：「本次领用」填数量、「系统编号」右侧的「备注」列会写进同一备注字段，再往右的空白列可自由填写、不参与导入；「系统编号」及其左侧是导入依据，请勿改动（其余列已锁定）。</p>
   </section>
   ${
     ready
@@ -833,7 +833,7 @@ function reqNewPage(ctx) {
         <span class="hint" data-pick-count></span>
       </div>
       ${U.table(
-        [{ label: '选择' }, { label: '需求计划编号', width: '132px' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '到货日期' }, { label: '到货数量', align: 'r' }, { label: '出库明细' }, { label: '结存', align: 'r' }, { label: '已申请待出库', align: 'r' }, { label: '可申请', align: 'r' }, { label: '本次领用', align: 'r' }],
+        [{ label: '选择' }, { label: '需求计划编号', width: '132px' }, { label: '物料编码' }, { label: '物资名称' }, { label: '规格型号' }, { label: '单位' }, { label: '到货日期' }, { label: '到货数量', align: 'r' }, { label: '出库明细' }, { label: '结存', align: 'r' }, { label: '已申请待出库', align: 'r' }, { label: '可申请', align: 'r' }, { label: '本次领用', align: 'r' }, { label: '备注' }],
         items.map((r) => [
           `<input type="checkbox" name="pick" value="${r.id}">`,
           U.esc(r.plan_no || ''),
@@ -848,12 +848,13 @@ function reqNewPage(ctx) {
           r.pend > 1e-9 ? `<span class="warn-num">${fmt(r.pend)}</span>` : '0',
           `<b>${fmt(r.avail)}</b>`,
           `<input class="qty" type="number" step="0.001" min="0" max="${r.avail}" name="qty_${r.id}" placeholder="0">`,
+          `<input type="text" name="remark_${r.id}" maxlength="200" placeholder="可不填" style="width:120px" autocomplete="off">`,
         ]),
         { empty: '该工程该专业暂无库存，请先入库' }
       )}
       ${occupied.length ? `<p class="muted" style="color:#b42318">注意：有 ${occupied.length} 条物资已被其他已提交未出库的领料单占用，「可申请 = 结存 − 占用」，超出会被拒绝。</p>` : ''}
       <div class="form-actions">
-        <label class="field"><span>备注</span><input name="remark" placeholder="用途 / 部位，可不填"></label>
+        <label class="field"><span>单据备注</span><input name="remark" placeholder="整单说明（打在单据底部），可不填"></label>
         <button class="btn primary"${items.length ? '' : ' disabled'}>生成领料申请单</button>
       </div>
     </form></section>`
@@ -931,7 +932,7 @@ function reqSave(ctx) {
       );
       continue;
     }
-    lines.push({ item, qty });
+    lines.push({ item, qty, remark: String(b['remark_' + id] || '').trim().slice(0, 200) });
   }
   if (!lines.length) return err(ctx, problems[0] || '没有有效的领用行', back);
   if (problems.length) return err(ctx, problems.join('；'), back);
